@@ -93,6 +93,23 @@
 - **根因**：与项目无关的工具链瞬时故障
 - **修复**：改用 `Start-Process` 直接起 `node`，或在前台终端手动运行
 
+### A-9 镜像 build 成功，但容器启动失败（httpx 在 dev 组）
+
+- **现象**：prod `api` 容器 `Restarting (1)`，日志 `ModuleNotFoundError: No module named 'httpx'`
+- **根因**：`httpx` 写在 `[dependency-groups].dev`，而 Dockerfile 用 `uv sync --no-dev`；
+  本地测试和 CI 的 Lint & Test 都装了 dev 依赖，所以 107 个测试全绿
+- **修复**：把 `httpx` 移到 `[project].dependencies`，重新 `uv lock`，重建镜像
+- **预防**：CI 的 docker job 加 `docker run --rm image python -c "import app.main"`
+- **教训**：**build 成功 ≠ 能启动**；测试环境和运行镜像的依赖集合必须分别验证
+
+### A-10 用国内镜像跑 `uv lock` 会改写锁文件 URL
+
+- **现象**：`uv.lock` diff 600+ 行，所有 `source` / `sdist` / `wheels` URL
+  变成 `pypi.tuna.tsinghua.edu.cn`
+- **根因**：`UV_DEFAULT_INDEX` 参与 lock 解析，镜像源地址被写进锁文件
+- **修复**：`git checkout -- uv.lock` 后用官方源重新 `uv lock`（可 `--offline`）
+- **教训**：锁文件只记录官方源；加速下载用构建参数，不要污染 lock
+
 ---
 
 ## B. Git / GitHub

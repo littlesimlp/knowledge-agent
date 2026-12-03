@@ -10,9 +10,9 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.146-009688)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
 
-**当前状态：M0–M4 完成，M5-1 备份恢复演练与 M5-2a 前端模型配置已完成——
-导入、AI 建议、确认式写入、来源追溯、删除、检索、引用问答、密钥设置均已实现。
-下一步 M5-2b：同源部署。**
+**当前状态：M0–M5 基本完成——导入、AI 建议、确认式写入、来源追溯、删除、检索、
+引用问答、密钥设置、备份恢复演练、同源部署均已实现。
+下一步 M5-3：生产备份覆盖与计划任务。**
 进度、已知的坑与决策详见 [`docs/handoff/00-project-state.md`](docs/handoff/00-project-state.md)。
 
 ---
@@ -42,7 +42,7 @@
 | 依赖管理 | uv（`pyproject.toml` + `uv.lock`） | ✅ 已使用 |
 | 测试 | pytest + pytest-asyncio + httpx | ✅ 已使用 |
 | Lint | ruff（显式规则集） | ✅ 已使用 |
-| CI | GitHub Actions（真实 PostgreSQL + 前端 lint/build） | ✅ 已使用 |
+| CI | GitHub Actions（真实 PostgreSQL + 镜像 smoke test + 前端 lint/build） | ✅ 已使用 |
 | 文件解析 | PyMuPDF、Markdown/TXT 解析 | ✅ 已使用 |
 | 前端 | React 19 + TypeScript + Vite（Oxlint） | ✅ 已使用 |
 
@@ -101,6 +101,30 @@ uv run uvicorn app.main:app --reload --port 8000
 ```
 
 改完代码存盘即自动重载。容器里的 api 只在 CI 和部署验证时使用。
+
+### 生产部署（同源）
+
+生产用独立 compose 项目，只暴露 `127.0.0.1:8080`：
+
+```powershell
+docker compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml ps
+```
+
+- 访问 <http://127.0.0.1:8080>；`web` 托管静态文件并把 `/api` 反代到 `api:8000`
+- `db` / `api` 不映射宿主端口；生产数据库卷 `knowledge-agent-prod_pgdata`、
+  上传目录 `backend/data-prod/` 均与开发环境独立
+- `api` 启动时自动执行 `alembic upgrade head`
+- 更新：`git pull` → `build` → `up -d`；`down` 不带 `-v` 不会删数据
+- 国内网络构建慢时，可覆盖 build arg：
+  ```powershell
+  $env:UV_DEFAULT_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple"
+  $env:PIP_INDEX_URL   = "https://pypi.tuna.tsinghua.edu.cn/simple"
+  docker compose -f docker-compose.prod.yml build
+  ```
+
+> ⚠️ 生产备份尚未纳入 `drill.py`（它目前只备份开发 compose），见 M5-3。
 
 ### 常用命令
 
@@ -313,7 +337,8 @@ curl -X POST http://127.0.0.1:8000/api/ask \
 
 ```
 knowledge-agent/
-├── docker-compose.yml            # db + api 两个服务
+├── docker-compose.yml            # 开发：db + api 两个服务
+├── docker-compose.prod.yml       # 生产：db + api + web（nginx），只暴露 127.0.0.1:8080
 ├── .env.example                  # 环境变量模板（.env 不进库）
 ├── .github/
 │   ├── workflows/ci.yml          # CI：lint + 迁移可逆性 + test + docker build
@@ -324,6 +349,8 @@ knowledge-agent/
 │   ├── handoff/                  # 项目状态、决策记录（新人先读这个）
 │   └── journal/                  # 作者学习心得（内容不进库）
 ├── frontend/                     # React 19 + TS + Vite（M3）
+│   ├── Dockerfile                # 多阶段构建：pnpm build → nginx
+│   ├── nginx.conf                # 静态文件 + /api 反代到 api:8000
 │   ├── vite.config.ts            # host 127.0.0.1 + /api 代理到 8000
 │   └── src/
 │       ├── App.tsx               # 列表 + 详情 + 建议 + 上传 + 提问 + 设置
@@ -471,11 +498,12 @@ chore(deps): bump fastapi to 0.147
 | M4 | 检索与基础 RAG 问答 | ✅ 完成 |
 | M4-1 | 检索接口：pg_trgm 子串 + keywords 过滤 | ✅ 完成 |
 | M4-2 | RAG 问答：检索 + 引用校验 + 前端提问框 | ✅ 完成 |
-| M5 | 备份恢复 + 运行时配置 + 真实部署 | 🔜 进行中 |
+| M5 | 备份恢复 + 运行时配置 + 真实部署 | ✅ 完成 |
 | M5-1a | 手工备份/恢复演练 | ✅ 完成 |
 | M5-1b | 一键演练脚本 `scripts/drill.py` | ✅ 完成 |
 | M5-2a | 前端配置 provider / model / key | ✅ 完成 |
-| M5-2b | 同源部署（nginx + compose） | ⬜ 下一步 |
+| M5-2b | 同源部署（nginx + compose） | ✅ 完成 |
+| M5-3 | 生产备份覆盖 + 计划任务 + 异地副本 | ⬜ 下一步 |
 
 ## License
 
