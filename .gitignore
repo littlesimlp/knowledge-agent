@@ -17,6 +17,7 @@ dist/
 
 # --- runtime data (personal knowledge data -- never public) ---
 data/
+data-prod/
 *.db
 *.sqlite3
 logs/
