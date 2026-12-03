@@ -69,6 +69,19 @@ jobs:
       - name: Build backend image
         run: docker build -t knowledge-agent-backend:ci ./backend
 
+      # A build can succeed while the image still cannot import the app.
+      # This catches runtime deps accidentally left in the dev group.
+      - name: Smoke test backend image
+        run: docker run --rm knowledge-agent-backend:ci python -c "import app.main"
+
+      - name: Build frontend image
+        run: docker build -t knowledge-agent-frontend:ci ./frontend
+
+      - name: Validate nginx config
+        # Standalone `nginx -t` cannot resolve the compose service name "api";
+        # --add-host gives it a dummy address just for the syntax check.
+        run: docker run --rm --add-host api:127.0.0.1 --entrypoint nginx knowledge-agent-frontend:ci -t
+
   frontend:
     name: Frontend lint & build
     runs-on: ubuntu-latest
