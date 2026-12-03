@@ -6,7 +6,7 @@
 > **维护规则**：每完成一个里程碑更新一次。只写结论和现状，不写过程流水账。
 
 - 最后更新：2026-11-06
-- 当前里程碑：**M5-2b 同源部署已完成**；下一步 **M5-3 生产备份覆盖与计划任务**
+- 当前里程碑：**M5 全部完成**（备份演练、运行时配置、同源部署、生产计划任务）
 - 配套文档：`01-decisions.md`（28 条决策）、`02-env-notes.md`（环境差异）、`03-issue-log.md`（问题全记录）、**`04-backup-restore.md`（恢复演练）**
 - 维护人：项目作者本人
 
@@ -330,9 +330,6 @@ PDF 实测：4772 → 4635 字符，每页精确删 2 行（页眉 + 页码）�
 
 新增迁移 `0de511119ced`（`pg_trgm` 扩展 + 两个 GIN 索引）；新增 9 个检索测试 + 11 个问答测试（合计 96）。
 
-- **M5**：备份恢复演练 + 真实部署给自己用
-- 待补：暂无。
-
 **测试规模**：后端 107 passed（12 个文件）；前端 lint 0 warnings、build 通过
 
 ### M5（已完成）：备份恢复与部署
@@ -343,6 +340,7 @@ PDF 实测：4772 → 4635 字符，每页精确删 2 行（页眉 + 页码）�
 | M5-1b | `backend/scripts/drill.py`：一键备份 + 恢复 + 校验，失败非零退出 | ✅ 已完成（2026-11-10） |
 | M5-2a | 前端配置 provider / model / key，文件存储（D-027） | ✅ 已完成（2026-11-10） |
 | M5-2b | 同源部署：`docker-compose.prod.yml` + nginx，只暴露 `127.0.0.1:8080` | ✅ 已完成（2026-12-03） |
+| M5-3 | 生产备份覆盖 + Windows 计划任务（每天 03:00，保留 7 份） | ✅ 已完成（2026-12-03） |
 
 **M5-1a 证据**：`knowledge.dump` 22.9 KB + `uploads.tar.gz` 358.4 KB；备份 1.8 s、恢复 2.8 s；
 entries/sources/links 6/6/6 一致；4 个上传文件 SHA256 全等；恢复库上 entries/search/ask 均 200
@@ -360,8 +358,12 @@ entries/sources/links 6/6/6 一致；4 个上传文件 SHA256 全等；恢复库
 `down`/`up` 后条目仍在（卷 `knowledge-agent-prod_pgdata`）；上传文件在独立的
 `backend/data-prod/`，与开发 `backend/data/` 隔离。CI 增加镜像 import smoke test。
 
-> **后续（M5-3）**：`drill.py` 目前只备份开发 compose，生产卷尚未纳入；需要支持
-> `--compose-file docker-compose.prod.yml`、加计划任务和异地副本。
+**M5-3 证据**：生产 drill PASS（dump 8.3 KB / uploads 0.3 KB；备份 1.6 s / 恢复 2.6 s；
+行数 1/1/1、文件 1/1 SHA256 全等）；备份落 `backups/prod/`，生产 API 未受影响。
+Windows 计划任务 `KnowledgeAgentProdBackup` 每天 03:00 运行，`LastTaskResult=0`，保留 7 份；
+异地副本暂缓（无云存储，同盘备份不防整机损坏）。
+
+> **后续（M5-3 收尾）**：暂无；进入真实使用与小范围试用（M6 待规划）。
 
 ---
 
@@ -413,6 +415,8 @@ entries/sources/links 6/6/6 一致；4 个上传文件 SHA256 全等；恢复库
 | **容器镜像是代码的快照** | 新接口在本地有、容器里 404 | 开发用 `docker compose stop api` + 本地 uvicorn；交付验证才 rebuild |
 | **镜像 build 成功 ≠ 能启动** | 容器 `Restarting (1)`：`ModuleNotFoundError: httpx` | `httpx` 在 dev 组，镜像 `--no-dev`；CI 加 `docker run --rm image python -c "import app.main"` |
 | **镜像源污染 uv.lock** | lock diff 600+ 行，URL 全变成清华源 | 锁文件只用官方源；加速用 `UV_DEFAULT_INDEX` 构建参数，不写进 lock |
+| **docstring 里的 Windows 路径** | `SyntaxError: unicodeescape ... truncated \uXXXX` | docstring 用 `r"""..."""`，或路径统一写 `/` |
+| **包装脚本 `$ErrorActionPreference="Stop"`** | 脚本 exit=1，日志只有标题；手动跑 drill 正常 | PowerShell 5.1 把 uv/docker 的 stderr 进度当终止错误；用 `Continue` + `$LASTEXITCODE` |
 | **新版 FastAPI 的 `app.routes` 不可靠** | 遍历只看到 `/` 和 `/health` | 用 `app.openapi()["paths"]` 判断路由是否存在 |
 | **router 被 include 两次** | OpenAPI 出现 `Duplicate Operation ID` 警告，接口仍能访问 | 挂载后看启动 warning；`paths` 的路径数不会暴露重复 |
 | **Vite 默认只监听 IPv6** | `curl 127.0.0.1:5173` 连不上 | `vite.config.ts` 里 `host: "127.0.0.1"` |
@@ -555,8 +559,8 @@ $runs.workflow_runs[0] | Select-Object name, head_sha, status, conclusion
 > 我使用 Windows + PowerShell 5.1，编码和引号问题较多，涉及中文时请提示规避方式。
 > 网络需要代理（`127.0.0.1:7890`），`curl.exe` 对部分站点 TLS 会失败（换 Node/Python）。
 >
-> **当前进度**：M0–M4 功能完成；M5-1a/1b 备份恢复演练、M5-2a 前端模型配置、
-> M5-2b 同源部署均已完成（后端 107 个测试，CI 全绿）。
+> **当前进度**：M0–M4 功能完成；M5 全部完成（备份演练、运行时配置、同源部署、
+> 生产计划任务）——后端 107 个测试，CI 全绿。
 >
-> **下一步是 M5-3**：让备份脚本覆盖生产 compose（`knowledge-agent-prod`），
-> 加计划任务和异地副本。
+> **下一步**：进入真实使用与小范围试用（M6 待规划）；异地副本暂缓（无云存储，
+> 同盘备份不防整机损坏）。
