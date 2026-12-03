@@ -10,9 +10,9 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.146-009688)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
 
-**当前状态：M0–M5 基本完成——导入、AI 建议、确认式写入、来源追溯、删除、检索、
-引用问答、密钥设置、备份恢复演练、同源部署均已实现。
-下一步 M5-3：生产备份覆盖与计划任务。**
+**当前状态：M0–M5 全部完成——导入、AI 建议、确认式写入、来源追溯、删除、检索、
+引用问答、密钥设置、备份恢复演练、同源部署、生产备份计划任务均已实现。
+下一步：真实使用与小范围试用（M6 待规划）。**
 进度、已知的坑与决策详见 [`docs/handoff/00-project-state.md`](docs/handoff/00-project-state.md)。
 
 ---
@@ -117,6 +117,14 @@ docker compose -f docker-compose.prod.yml ps
   上传目录 `backend/data-prod/` 均与开发环境独立
 - `api` 启动时自动执行 `alembic upgrade head`
 - 更新：`git pull` → `build` → `up -d`；`down` 不带 `-v` 不会删数据
+- 生产备份：
+  ```powershell
+  cd backend
+  uv run python scripts\drill.py --compose-file ..\docker-compose.prod.yml --uploads-dir ..\backend\data-prod\uploads --label prod
+  ```
+  备份落在 `backups/prod/`；**同盘备份，不能防整机/磁盘损坏**（暂无异地副本）。
+- 每天 03:00 的 Windows 计划任务 `KnowledgeAgentProdBackup` 会自动执行上述备份，
+  保留最近 7 份；日志在 `backups/prod/last-run.log`。
 - 国内网络构建慢时，可覆盖 build arg：
   ```powershell
   $env:UV_DEFAULT_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple"
@@ -124,7 +132,7 @@ docker compose -f docker-compose.prod.yml ps
   docker compose -f docker-compose.prod.yml build
   ```
 
-> ⚠️ 生产备份尚未纳入 `drill.py`（它目前只备份开发 compose），见 M5-3。
+> ⚠️ 备份与数据在同一块盘，只能防误删/坏数据，**不能防整机或磁盘损坏**；异地副本暂缓。
 
 ### 常用命令
 
@@ -503,7 +511,8 @@ chore(deps): bump fastapi to 0.147
 | M5-1b | 一键演练脚本 `scripts/drill.py` | ✅ 完成 |
 | M5-2a | 前端配置 provider / model / key | ✅ 完成 |
 | M5-2b | 同源部署（nginx + compose） | ✅ 完成 |
-| M5-3 | 生产备份覆盖 + 计划任务 + 异地副本 | ⬜ 下一步 |
+| M5-3 | 生产备份覆盖 + 计划任务（保留 7 份） | ✅ 完成 |
+| M6 | 真实使用与小范围试用（待规划） | ⬜ |
 
 ## License
 
