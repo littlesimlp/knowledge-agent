@@ -12,6 +12,7 @@
 | 代码 | git 仓库 | ❌ 由 git 管理 |
 | `.env` / 密钥 | 本机文件 | ❌ **不进备份包**，单独存密码管理器 |
 | 前端保存的 LLM 配置 | `backend/data/llm.json` | ❌ 含 key，不进备份包；恢复后重新填 |
+| **生产数据** | 卷 `knowledge-agent-prod_pgdata` + `backend/data-prod/` | ❌ **当前 `drill.py` 未覆盖，M5-3 补** |
 | 备份产物 | `backups/`（本机） | ❌ 已 gitignore |
 
 ## 2. 一次完整备份
@@ -162,4 +163,4 @@ uv run python scripts\drill.py --keep-restore
 1. 备份进计划任务（每日）；
 2. 增加一份异地副本；
 3. 每季度完整演练一次并更新本文件；
-4. M5-2：同源部署（nginx + compose）。
+4. M5-3：让 `drill.py` 支持 `--compose-file docker-compose.prod.yml`，覆盖生产卷。

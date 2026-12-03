@@ -6,8 +6,8 @@
 > **维护规则**：每完成一个里程碑更新一次。只写结论和现状，不写过程流水账。
 
 - 最后更新：2026-11-06
-- 当前里程碑：**M5-2a 运行时模型配置已完成**；下一步 **M5-2b 同源部署**
-- 配套文档：`01-decisions.md`（27 条决策）、`02-env-notes.md`（环境差异）、`03-issue-log.md`（问题全记录）、**`04-backup-restore.md`（恢复演练）**
+- 当前里程碑：**M5-2b 同源部署已完成**；下一步 **M5-3 生产备份覆盖与计划任务**
+- 配套文档：`01-decisions.md`（28 条决策）、`02-env-notes.md`（环境差异）、`03-issue-log.md`（问题全记录）、**`04-backup-restore.md`（恢复演练）**
 - 维护人：项目作者本人
 
 ---
@@ -47,7 +47,7 @@
 | 迁移 | **Alembic**（`-t async` 模板） | ✅ |
 | 测试 | **pytest + pytest-asyncio + httpx** | ✅ 107 个测试 |
 | Lint | **ruff**（显式规则集，见 D-013） | ✅ |
-| CI | **GitHub Actions**（Lint & Test + Docker build + 前端 lint/build） | ✅ |
+| CI | **GitHub Actions**（Lint & Test + 镜像 smoke test + 前端 lint/build） | ✅ |
 | 容器 | Docker Compose | ✅ |
 | 文件解析 | PyMuPDF / Markdown / TXT | ✅ M2 已引入 |
 | 前端 | React 19 + TypeScript + Vite | ✅ M3 已引入 |
@@ -67,7 +67,8 @@ D:\personal-agent\
 ├── .env                               # 本地配置（含真实 LLM_API_KEY），不进 git
 ├── .env.example                       # 进 git，含 POSTGRES_* 与 LLM_* 模板
 ├── LICENSE                            # AGPL-3.0（因 PyMuPDF 而选定，D-017）
-├── docker-compose.yml                 # db（命名卷）+ api（bind mount ./backend/data）
+├── docker-compose.yml                 # 开发：db（命名卷）+ api（bind mount ./backend/data）
+├── docker-compose.prod.yml            # 生产：db + api + web（nginx），只暴露 127.0.0.1:8080
 ├── README.md                          # 仓库门面 + 协作规范 + API 表
 ├── docs\
 │   ├── 01-srs.md                      # 需求规格说明书 V1.0
@@ -75,11 +76,13 @@ D:\personal-agent\
 │   ├── handoff\                       # 本文件 + 01-decisions + 02-env-notes + 03-issue-log + 04-backup-restore
 │   └── journal\                       # 学习心得（内容不进 git，只提交 README.md）
 ├── frontend\                          # React 19 + TS + Vite 8（M3-4 起）
+│   ├── Dockerfile                     # 多阶段：pnpm build → nginx
+│   ├── nginx.conf                     # 静态文件 + /api 反代到 api:8000
 │   ├── vite.config.ts                 # host 127.0.0.1 + /api 代理到 8000
 │   ├── .oxlintrc.json                 # Oxlint（Rust linter，与后端 ruff 同路线）
 │   └── src\
 │       ├── main.tsx                   # 入口
-│       ├── App.tsx                    # 条目列表 + 详情 + 建议预览
+│       ├── App.tsx                    # 列表 + 详情 + 建议 + 上传 + 提问 + 设置
 │       ├── api.ts                     # 只写相对路径的 fetch 封装
 │       └── types.ts                   # 与后端 schema 手工对齐的类型
 └── backend\
@@ -91,7 +94,8 @@ D:\personal-agent\
     ├── alembic\
     │   ├── env.py                     # 已改造：注入 sys.path + 从应用配置读 URL
     │   └── versions\                  # 迁移脚本（生成物，已从 ruff 排除）
-    ├── data\                          # 上传文件落盘（git 已忽略；容器内为 /app/data）
+    ├── data\                          # 开发上传文件落盘（git 已忽略；容器内为 /app/data）
+    ├── data-prod\                     # 生产上传文件 + llm.json（git 已忽略）
     │   └── uploads\<uuid>.<ext>
     ├── app\
     │   ├── main.py                    # 应用入口：挂 6 个 router + /（跳 /docs）+ /health
@@ -331,14 +335,14 @@ PDF 实测：4772 → 4635 字符，每页精确删 2 行（页眉 + 页码）�
 
 **测试规模**：后端 107 passed（12 个文件）；前端 lint 0 warnings、build 通过
 
-### M5（进行中）：备份恢复与部署
+### M5（已完成）：备份恢复与部署
 
 | 步骤 | 内容 | 状态 |
 |---|---|---|
 | M5-1a | 手工备份 + 恢复独立库/目录，校验行数与文件哈希 | ✅ 已完成（2026-11-06） |
 | M5-1b | `backend/scripts/drill.py`：一键备份 + 恢复 + 校验，失败非零退出 | ✅ 已完成（2026-11-10） |
 | M5-2a | 前端配置 provider / model / key，文件存储（D-027） | ✅ 已完成（2026-11-10） |
-| M5-2b | 同源部署（nginx + compose） | ⬜ 下一步 |
+| M5-2b | 同源部署：`docker-compose.prod.yml` + nginx，只暴露 `127.0.0.1:8080` | ✅ 已完成（2026-12-03） |
 
 **M5-1a 证据**：`knowledge.dump` 22.9 KB + `uploads.tar.gz` 358.4 KB；备份 1.8 s、恢复 2.8 s；
 entries/sources/links 6/6/6 一致；4 个上传文件 SHA256 全等；恢复库上 entries/search/ask 均 200
@@ -350,6 +354,14 @@ entries/sources/links 6/6/6 一致；4 个上传文件 SHA256 全等；恢复库
 
 **M5-2a 证据**：107 个后端测试、13 条路径 / 18 个操作；界面 7 步手工验收通过；
 配置写入 `backend/data/llm.json`（不进 DB、不进备份），保存后无需重启。
+
+**M5-2b 证据**：生产栈三容器 healthy，只有 `web` 暴露 `127.0.0.1:8080`；
+经 nginx 同源上传 1 条、`ask` 返回 `grounded=true` + 1 条引用；
+`down`/`up` 后条目仍在（卷 `knowledge-agent-prod_pgdata`）；上传文件在独立的
+`backend/data-prod/`，与开发 `backend/data/` 隔离。CI 增加镜像 import smoke test。
+
+> **后续（M5-3）**：`drill.py` 目前只备份开发 compose，生产卷尚未纳入；需要支持
+> `--compose-file docker-compose.prod.yml`、加计划任务和异地副本。
 
 ---
 
@@ -399,6 +411,8 @@ entries/sources/links 6/6/6 一致；4 个上传文件 SHA256 全等；恢复库
 | **FakeProvider 绕过解析层** | 直接构造 `AnswerDraft(..., (1,1))`，绕过了 `parse_answer` 的去重 | 业务不变量（去重/范围校验）必须在 service 兜底，不能只靠适配层 |
 | **生成了迁移但没应用** | 测试绿（测试库由 metadata 建表），开发库缺列 | `alembic upgrade head` + `alembic current` 确认**测试绿 ≠ 已迁移** |
 | **容器镜像是代码的快照** | 新接口在本地有、容器里 404 | 开发用 `docker compose stop api` + 本地 uvicorn；交付验证才 rebuild |
+| **镜像 build 成功 ≠ 能启动** | 容器 `Restarting (1)`：`ModuleNotFoundError: httpx` | `httpx` 在 dev 组，镜像 `--no-dev`；CI 加 `docker run --rm image python -c "import app.main"` |
+| **镜像源污染 uv.lock** | lock diff 600+ 行，URL 全变成清华源 | 锁文件只用官方源；加速用 `UV_DEFAULT_INDEX` 构建参数，不写进 lock |
 | **新版 FastAPI 的 `app.routes` 不可靠** | 遍历只看到 `/` 和 `/health` | 用 `app.openapi()["paths"]` 判断路由是否存在 |
 | **router 被 include 两次** | OpenAPI 出现 `Duplicate Operation ID` 警告，接口仍能访问 | 挂载后看启动 warning；`paths` 的路径数不会暴露重复 |
 | **Vite 默认只监听 IPv6** | `curl 127.0.0.1:5173` 连不上 | `vite.config.ts` 里 `host: "127.0.0.1"` |
@@ -521,7 +535,7 @@ $runs.workflow_runs[0] | Select-Object name, head_sha, status, conclusion
 >
 > **请先按顺序读完这五份文档，再开始任何操作：**
 > 1. `docs/handoff/00-project-state.md`（现状、目录、API、坑表速查）
-> 2. `docs/handoff/01-decisions.md`（27 条已定决策 D-001 ~ D-027，改设计前必读）
+> 2. `docs/handoff/01-decisions.md`（28 条已定决策 D-001 ~ D-028，改设计前必读）
 > 3. `docs/handoff/03-issue-log.md`（所有踩过的坑：现象 → 根因 → 修复）
 > 4. `docs/handoff/02-env-notes.md`（本机与协作者机器的环境差异）
 > 5. `docs/handoff/04-backup-restore.md`（备份与恢复演练记录）
@@ -541,8 +555,8 @@ $runs.workflow_runs[0] | Select-Object name, head_sha, status, conclusion
 > 我使用 Windows + PowerShell 5.1，编码和引号问题较多，涉及中文时请提示规避方式。
 > 网络需要代理（`127.0.0.1:7890`），`curl.exe` 对部分站点 TLS 会失败（换 Node/Python）。
 >
-> **当前进度**：M0 工程骨架 / M1 条目 CRUD / M2 文件解析 / M3 AI 建议 + 前端 /
-> **M4 检索 + 带引用问答；M5-1a/1b 备份恢复演练；M5-2a 前端模型配置——均已完成**
-> （后端 107 个测试，CI 全绿）。
+> **当前进度**：M0–M4 功能完成；M5-1a/1b 备份恢复演练、M5-2a 前端模型配置、
+> M5-2b 同源部署均已完成（后端 107 个测试，CI 全绿）。
 >
-> **下一步是 M5-2b**：同源部署（nginx + compose）给自己用。
+> **下一步是 M5-3**：让备份脚本覆盖生产 compose（`knowledge-agent-prod`），
+> 加计划任务和异地副本。
