@@ -32,3 +32,6 @@ Thumbs.db
 # personal learning journal stays local (keep the guide)
 docs/journal/*.md
 !docs/journal/README.md
+
+# --- agent workspace memory (local only) ---
+.workbuddy/
