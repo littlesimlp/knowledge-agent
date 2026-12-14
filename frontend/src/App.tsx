@@ -2,6 +2,27 @@ import { useEffect, useRef, useState } from "react";
 
 import "./App.css";
 import { api } from "./api";
+import {
+  IconAlert,
+  IconBook,
+  IconCheck,
+  IconChevron,
+  IconClock,
+  IconEmpty,
+  IconFile,
+  IconLayers,
+  IconLink,
+  IconLogo,
+  IconMoon,
+  IconSearch,
+  IconSend,
+  IconSettings,
+  IconSparkles,
+  IconSun,
+  IconTrash,
+  IconUpload,
+  IconX,
+} from "./icons";
 import type {
   AskResponse,
   KnowledgeEntry,
@@ -30,6 +51,8 @@ interface SettingsForm {
   api_key: string;
 }
 
+type Theme = "light" | "dark";
+
 function toDraft(entry: KnowledgeEntry): Draft {
   return {
     title: entry.title,
@@ -55,6 +78,33 @@ function parseKeywords(raw: string): string[] {
     .map((item) => item.trim())
     .filter(Boolean);
   return Array.from(new Set(parts));
+}
+
+/** 列表卡片的一句话预览；优先用摘要，其次正文开头 */
+function preview(entry: KnowledgeEntry): string {
+  const text = (entry.summary || entry.content || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text) return "暂无内容";
+  return text.length > 76 ? `${text.slice(0, 76)}…` : text;
+}
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export default function App() {
@@ -88,6 +138,14 @@ export default function App() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsTesting, setSettingsTesting] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+  const [filterQuery, setFilterQuery] = useState("");
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem("ka-theme");
+    if (saved === "light" || saved === "dark") return saved;
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  });
   const fileInput = useRef<HTMLInputElement>(null);
 
   async function refresh(preferredId?: string) {
@@ -139,7 +197,6 @@ export default function App() {
     setConfirmDelete(false);
   }, [selected?.id]);
 
-  // Esc 关闭原文弹窗
   // Esc 关闭原文 / 设置弹窗
   useEffect(() => {
     if (!viewingSource && !settingsOpen) return;
@@ -154,6 +211,11 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [viewingSource, settingsOpen]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("ka-theme", theme);
+  }, [theme]);
 
   async function openEntry(id: string) {
     setError(null);
@@ -277,7 +339,7 @@ export default function App() {
     }
   }
 
-    async function handleAsk() {
+  async function handleAsk() {
     const trimmed = question.trim();
     if (!trimmed) return;
 
@@ -293,7 +355,7 @@ export default function App() {
     }
   }
 
-    async function openSettings() {
+  async function openSettings() {
     setViewingSource(null);
     setSettingsOpen(true);
     setSettingsLoading(true);
@@ -403,268 +465,476 @@ export default function App() {
       draft.category !== (selected.category ?? "") ||
       draft.keywords !== (selected.keywords ?? []).join(", "));
 
+  const filteredEntries = entries.filter((entry) => {
+    const q = filterQuery.trim().toLowerCase();
+    if (!q) return true;
+    return [
+      entry.title,
+      entry.summary ?? "",
+      entry.category ?? "",
+      (entry.keywords ?? []).join(" "),
+      entry.content,
+    ].some((field) => field.toLowerCase().includes(q));
+  });
+
   return (
-    <div className="layout">
-        <aside className="sidebar">
-        <div className="sidebar-head">
-          <h1>知识库</h1>
-          <button type="button" className="link-button" onClick={openSettings}>
-            设置
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark">
+            <IconLogo size={21} />
+          </span>
+          <div className="brand-text">
+            <strong>Knowledge Agent</strong>
+            <span>个人技术百科</span>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={openSettings}
+            title="AI 设置"
+            aria-label="AI 设置"
+          >
+            <IconSettings size={17} />
           </button>
         </div>
-        <p className="count">{entries.length} 条</p>
 
-        <label className={"upload" + (uploading ? " busy" : "")}>
-          {uploading ? "正在解析……" : "+ 导入文件"}
-          <input
-            ref={fileInput}
-            type="file"
-            accept={ACCEPT}
-            onChange={handleUpload}
-            disabled={uploading}
-          />
-        </label>
-        <p className="hint">支持 .txt / .md / .pdf，单文件上限 5 MB</p>
+        <div className="sidebar-body">
+          <label className={"upload" + (uploading ? " busy" : "")}>
+            <IconUpload size={17} />
+            <span>{uploading ? "正在解析……" : "导入文件"}</span>
+            <span className="upload-ext">TXT · MD · PDF</span>
+            <input
+              ref={fileInput}
+              type="file"
+              accept={ACCEPT}
+              onChange={handleUpload}
+              disabled={uploading}
+            />
+          </label>
+          <p className="hint upload-hint">单文件上限 5 MB，原文与来源都会保留</p>
 
-        {loading && <p className="muted">加载中……</p>}
-        <ul className="entry-list">
-          {entries.map((entry) => (
-            <li key={entry.id}>
+          <div className="sidebar-divider" />
+
+          <div className="filter-row">
+            <div className="filter">
+              <IconSearch size={15} />
+              <input
+                value={filterQuery}
+                placeholder="筛选条目"
+                onChange={(event) => setFilterQuery(event.target.value)}
+                aria-label="筛选条目"
+              />
+              {filterQuery && (
+                <button
+                  type="button"
+                  className="filter-clear"
+                  onClick={() => setFilterQuery("")}
+                  aria-label="清除筛选"
+                >
+                  <IconX size={13} />
+                </button>
+              )}
+            </div>
+            <span className="count-pill">{filteredEntries.length}</span>
+          </div>
+
+          {loading && <p className="muted loading-line">正在加载知识库……</p>}
+
+          <nav className="entry-list" aria-label="知识条目列表">
+            {!loading && filteredEntries.length === 0 && (
+              <p className="muted list-empty">
+                {entries.length === 0
+                  ? "还没有条目，先导入一份资料吧"
+                  : "没有匹配的条目"}
+              </p>
+            )}
+            {filteredEntries.map((entry) => (
               <button
+                key={entry.id}
                 type="button"
-                className={selected?.id === entry.id ? "active" : ""}
+                className={"entry-card" + (selected?.id === entry.id ? " active" : "")}
                 onClick={() => openEntry(entry.id)}
               >
-                <span className="entry-title">{entry.title}</span>
-                {entry.category && (
-                  <span className="badge">{entry.category}</span>
-                )}
+                <span className="entry-card-title">{entry.title}</span>
+                <span className="entry-card-preview">{preview(entry)}</span>
+                <span className="entry-card-foot">
+                  {entry.category ? (
+                    <span className="badge">{entry.category}</span>
+                  ) : (
+                    <span className="badge muted-badge">未分类</span>
+                  )}
+                  <span className="entry-date">{formatDate(entry.created_at)}</span>
+                </span>
               </button>
-            </li>
-          ))}
-        </ul>
+            ))}
+          </nav>
+        </div>
+
+        <footer className="sidebar-foot">
+          <span className="status">
+            <span className="status-dot" />
+            本地运行 · AI 辅助
+          </span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            title={theme === "light" ? "切换到深色" : "切换到浅色"}
+            aria-label="切换主题"
+          >
+            {theme === "light" ? <IconMoon size={16} /> : <IconSun size={16} />}
+          </button>
+        </footer>
       </aside>
 
-      <main className="detail">
-        {error && <div className="error">{error}</div>}
-        {notice && <div className="notice">{notice}</div>}
-        <section className="ask-box">
-          <form
-            className="ask-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleAsk();
-            }}
-          >
-            <input
-              value={question}
-              maxLength={500}
-              placeholder="问知识库，例如：Docker 数据卷和绑定挂载的区别？"
-              onChange={(event) => setQuestion(event.target.value)}
-              disabled={askingQuestion}
-            />
+      <main className="main">
+        <header className="topbar">
+          <div className="crumbs">
+            <span>知识库</span>
+            <IconChevron size={13} />
+            <strong>{selected ? selected.title : "全部条目"}</strong>
+          </div>
+          <div className="topbar-right">
+            <span className="chip">
+              <IconLayers size={14} /> {entries.length} 条知识
+            </span>
             <button
-              type="submit"
-              disabled={askingQuestion || !question.trim()}
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={openSettings}
             >
-              {askingQuestion ? "检索中……" : "提问"}
+              <IconSettings size={15} /> 设置
             </button>
-          </form>
+          </div>
+        </header>
 
-          {answer && (
-            <div className={answer.grounded ? "answer" : "answer ungrounded"}>
-              <p className="answer-text">{answer.answer}</p>
-
-              {answer.citations.length > 0 && (
-                <div className="citations">
-                  <span className="muted">依据：</span>
-                  {answer.citations.map((citation) => (
-                    <button
-                      key={citation.entry_id}
-                      type="button"
-                      className="citation"
-                      title={citation.snippet}
-                      onClick={() => void openEntry(citation.entry_id)}
-                    >
-                      {citation.title}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {answer.grounded ? (
-                <p className="hint">
-                  回答来自 {answer.provider}
-                  {answer.provider === "fake" && "（未配置真实模型）"}
-                </p>
-              ) : (
-                <p className="hint">
-                  {answer.reason === "no_results"
-                    ? "知识库里还没有相关内容，可以导入资料后再问。"
-                    : "为避免展示没有依据的回答，这次不显示模型输出。"}
-                </p>
-              )}
-            </div>
-          )}
-        </section>
-        {!selected && !error && (
-          <p className="muted">从左侧选择一条知识，或导入一个文件</p>
-        )}
-
-        {selected && draft && (
-          <>
-            <header className="detail-header">
-              <h2>{selected.title}</h2>
-              <div className="meta">
-                {selected.category && (
-                  <span className="badge">{selected.category}</span>
-                )}
-                <time>{new Date(selected.created_at).toLocaleString()}</time>
-              </div>
-            </header>
-
-            <div className="actions">
-              <button type="button" onClick={askSuggestion} disabled={asking}>
-                {asking ? "AI 正在阅读……" : "让 AI 给出整理建议"}
-              </button>
-              {suggestion && (
-                <span className="muted">
-                  建议来自 {suggestion.provider}
-                  {suggestion.provider === "fake" && "（未配置真实模型）"}
-                </span>
-              )}
+        <div className="main-scroll">
+          {error && (
+            <div className="alert alert-error" role="alert">
+              <IconAlert size={17} />
+              <span>{error}</span>
               <button
                 type="button"
-                className="danger"
-                onClick={handleDelete}
-                disabled={deleting || saving}
+                className="icon-btn alert-close"
+                onClick={() => setError(null)}
+                aria-label="关闭提示"
               >
-                {deleting ? "删除中……" : confirmDelete ? "确认删除？" : "删除"}
+                <IconX size={14} />
               </button>
-              {confirmDelete && (
-                <>
+            </div>
+          )}
+          {notice && (
+            <div className="alert alert-success" role="status">
+              <IconCheck size={17} />
+              <span>{notice}</span>
+              <button
+                type="button"
+                className="icon-btn alert-close"
+                onClick={() => setNotice(null)}
+                aria-label="关闭提示"
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+          )}
+
+          <section className="ask-panel">
+            <div className="ask-head">
+              <span className="ask-head-icon">
+                <IconSparkles size={19} />
+              </span>
+              <div>
+                <h2>问知识库</h2>
+                <p>回答只依据已保存的条目，并给出可核实的引用</p>
+              </div>
+            </div>
+            <form
+              className="ask-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleAsk();
+              }}
+            >
+              <IconSearch size={18} className="ask-form-icon" />
+              <input
+                value={question}
+                maxLength={500}
+                placeholder="例如：Docker 数据卷和绑定挂载的区别？"
+                onChange={(event) => setQuestion(event.target.value)}
+                disabled={askingQuestion}
+                aria-label="向知识库提问"
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={askingQuestion || !question.trim()}
+              >
+                <IconSend size={15} />
+                {askingQuestion ? "检索中……" : "提问"}
+              </button>
+            </form>
+
+            {answer && (
+              <div className={"answer" + (answer.grounded ? "" : " ungrounded")}>
+                <div className="answer-label">
+                  <span className={"answer-dot" + (answer.grounded ? "" : " dim")} />
+                  {answer.grounded ? "已核实引用" : "无可靠依据"}
+                </div>
+                <p className="answer-text">{answer.answer}</p>
+
+                {answer.citations.length > 0 && (
+                  <div className="citations">
+                    <span className="muted">依据</span>
+                    {answer.citations.map((citation) => (
+                      <button
+                        key={citation.entry_id}
+                        type="button"
+                        className="citation"
+                        title={citation.snippet}
+                        onClick={() => void openEntry(citation.entry_id)}
+                      >
+                        <IconFile size={13} />
+                        {citation.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <p className="hint">
+                  {answer.grounded
+                    ? `回答来自 ${answer.provider}${answer.provider === "fake" ? "（未配置真实模型）" : ""}`
+                    : answer.reason === "no_results"
+                      ? "知识库里还没有相关内容，可以导入资料后再问。"
+                      : "为避免展示没有依据的回答，这次不显示模型输出。"}
+                </p>
+              </div>
+            )}
+          </section>
+
+          {!selected && !error && (
+            <div className="empty-state">
+              <span className="empty-art">
+                <IconEmpty size={88} />
+              </span>
+              <h2>从一份资料开始</h2>
+              <p>导入 PDF、Markdown 或文本，AI 会给出整理建议，由你确认后再写入知识库。</p>
+              <span className="empty-steps">
+                <span>导入</span>
+                <IconChevron size={12} />
+                <span>AI 建议</span>
+                <IconChevron size={12} />
+                <span>确认保存</span>
+                <IconChevron size={12} />
+                <span>检索问答</span>
+              </span>
+            </div>
+          )}
+
+          {selected && draft && (
+            <article className="entry-detail">
+              <header className="detail-header">
+                <span className="eyebrow">
+                  <IconBook size={14} /> 知识条目
+                </span>
+                <h1>{selected.title}</h1>
+                <div className="meta-row">
+                  {selected.category ? (
+                    <span className="badge badge-accent">{selected.category}</span>
+                  ) : (
+                    <span className="badge">未分类</span>
+                  )}
+                  <span className="meta-item">
+                    <IconClock size={13} /> {formatDateTime(selected.created_at)}
+                  </span>
+                  <span className="meta-item">
+                    <IconFile size={13} /> {selected.content.length} 字
+                  </span>
+                  <span className="meta-item">
+                    <IconLayers size={13} /> {sources.length} 个来源
+                  </span>
+                </div>
+                {selected.summary && (
+                  <p className="detail-summary">{selected.summary}</p>
+                )}
+              </header>
+
+              <div className="action-bar">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={askSuggestion}
+                  disabled={asking}
+                >
+                  <IconSparkles size={16} />
+                  {asking ? "AI 正在阅读……" : "让 AI 给出整理建议"}
+                </button>
+                {suggestion && (
+                  <span className="chip">
+                    建议来自 {suggestion.provider}
+                    {suggestion.provider === "fake" && "（未配置真实模型）"}
+                  </span>
+                )}
+                <span className="spacer" />
+                <button
+                  type="button"
+                  className="btn btn-danger-ghost btn-sm"
+                  onClick={handleDelete}
+                  disabled={deleting || saving}
+                >
+                  <IconTrash size={15} />
+                  {deleting ? "删除中……" : confirmDelete ? "确认删除？" : "删除"}
+                </button>
+                {confirmDelete && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setConfirmDelete(false)}
+                      disabled={deleting}
+                    >
+                      取消
+                    </button>
+                    <span className="hint danger-hint">
+                      条目、来源与原文一并清除，不可恢复
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <section className="card draft-card">
+                <div className="card-head">
+                  <h3>确认信息</h3>
+                  <span className="chip">AI 建议只填草稿</span>
+                </div>
+                <p className="hint card-hint">
+                  这些字段会被保存。AI 建议只是填充，改完点保存才生效。
+                </p>
+
+                <div className="fields">
+                  <label className="field field-wide">
+                    <span>标题</span>
+                    <input
+                      value={draft.title}
+                      maxLength={200}
+                      onChange={(e) =>
+                        setDraft({ ...draft, title: e.target.value })
+                      }
+                    />
+                  </label>
+
+                  <label className="field field-wide">
+                    <span>摘要</span>
+                    <textarea
+                      rows={2}
+                      value={draft.summary}
+                      onChange={(e) =>
+                        setDraft({ ...draft, summary: e.target.value })
+                      }
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>分类</span>
+                    <input
+                      value={draft.category}
+                      maxLength={100}
+                      onChange={(e) =>
+                        setDraft({ ...draft, category: e.target.value })
+                      }
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>关键词</span>
+                    <input
+                      value={draft.keywords}
+                      placeholder="用逗号分隔，最多 8 个"
+                      onChange={(e) =>
+                        setDraft({ ...draft, keywords: e.target.value })
+                      }
+                    />
+                    <span className="hint">
+                      将保存为 {parseKeywords(draft.keywords).length} 个
+                    </span>
+                  </label>
+                </div>
+
+                <div className="card-foot actions">
                   <button
                     type="button"
-                    className="secondary"
-                    onClick={() => setConfirmDelete(false)}
-                    disabled={deleting}
+                    className="btn btn-primary"
+                    onClick={saveDraft}
+                    disabled={saving || !dirty}
                   >
-                    取消
+                    {saving ? "保存中……" : "保存"}
                   </button>
-                  <span className="hint">条目、来源与原文一并清除，不可恢复</span>
-                </>
-              )}
-            </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={resetDraft}
+                    disabled={saving || !dirty}
+                  >
+                    放弃修改
+                  </button>
+                  {dirty && <span className="hint unsaved">有未保存的修改</span>}
+                </div>
+              </section>
 
-            <section className="draft">
-              <h3>确认信息</h3>
-              <p className="hint">
-                这些字段会被保存。AI 建议只是填充，改完点保存才生效。
-              </p>
+              <section className="card">
+                <div className="card-head">
+                  <h3>正文</h3>
+                  <span className="chip">{selected.content.length} 字</span>
+                </div>
+                <pre className="content">{selected.content}</pre>
+              </section>
 
-              <label className="field">
-                <span>标题</span>
-                <input
-                  value={draft.title}
-                  maxLength={200}
-                  onChange={(e) =>
-                    setDraft({ ...draft, title: e.target.value })
-                  }
-                />
-              </label>
-
-              <label className="field">
-                <span>摘要</span>
-                <textarea
-                  rows={2}
-                  value={draft.summary}
-                  onChange={(e) =>
-                    setDraft({ ...draft, summary: e.target.value })
-                  }
-                />
-              </label>
-
-              <label className="field">
-                <span>分类</span>
-                <input
-                  value={draft.category}
-                  maxLength={100}
-                  onChange={(e) =>
-                    setDraft({ ...draft, category: e.target.value })
-                  }
-                />
-              </label>
-
-              <label className="field">
-                <span>关键词</span>
-                <input
-                  value={draft.keywords}
-                  placeholder="用逗号分隔，最多 8 个"
-                  onChange={(e) =>
-                    setDraft({ ...draft, keywords: e.target.value })
-                  }
-                />
-                <span className="hint">
-                  将保存为 {parseKeywords(draft.keywords).length} 个
-                </span>
-              </label>
-
-              <div className="actions">
-                <button
-                  type="button"
-                  onClick={saveDraft}
-                  disabled={saving || !dirty}
-                >
-                  {saving ? "保存中……" : "保存"}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={resetDraft}
-                  disabled={saving || !dirty}
-                >
-                  放弃修改
-                </button>
-                {dirty && <span className="hint">有未保存的修改</span>}
-              </div>
-            </section>
-
-            <h3>正文</h3>
-            <pre className="content">{selected.content}</pre>
-
-            <section className="sources">
-              <h3>来源（{sources.length}）</h3>
-              {sources.length === 0 ? (
-                <p className="muted">这条条目没有关联来源</p>
-              ) : (
-                <ul>
-                  {sources.map((source) => (
-                    <li key={source.id}>
-                      <span className="source-name">{source.source_name}</span>
-                      <span className="badge">{source.source_type}</span>
-                      {source.source_url && (
-                        <a
-                          href={source.source_url}
-                          target="_blank"
-                          rel="noreferrer"
+              <section className="card sources-card">
+                <div className="card-head">
+                  <h3>来源</h3>
+                  <span className="chip">{sources.length}</span>
+                </div>
+                {sources.length === 0 ? (
+                  <p className="muted sources-empty">这条条目没有关联来源</p>
+                ) : (
+                  <ul className="source-list">
+                    {sources.map((source) => (
+                      <li key={source.id}>
+                        <span className="source-icon">
+                          <IconFile size={17} />
+                        </span>
+                        <div className="source-info">
+                          <span className="source-name">{source.source_name}</span>
+                          <span className="hint">
+                            {source.source_type} · {formatDateTime(source.created_at)}
+                          </span>
+                        </div>
+                        <span className="badge">{source.source_type}</span>
+                        {source.source_url && (
+                          <a
+                            className="source-link"
+                            href={source.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <IconLink size={13} /> 原始链接
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => openSource(source.id)}
                         >
-                          原始链接
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => openSource(source.id)}
-                      >
-                        查看原文
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </>
-        )}
+                          查看原文
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </article>
+          )}
+        </div>
       </main>
 
       {viewingSource && (
@@ -677,19 +947,25 @@ export default function App() {
             onClick={(event) => event.stopPropagation()}
           >
             <header className="modal-header">
-              <div>
-                <h2>{viewingSource.source_name}</h2>
-                <p className="hint">
-                  {viewingSource.source_type} ·{" "}
-                  {new Date(viewingSource.created_at).toLocaleString()}
-                </p>
+              <div className="modal-heading">
+                <span className="modal-icon">
+                  <IconFile size={19} />
+                </span>
+                <div>
+                  <h2>{viewingSource.source_name}</h2>
+                  <p className="hint">
+                    {viewingSource.source_type} ·{" "}
+                    {formatDateTime(viewingSource.created_at)}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
-                className="secondary"
+                className="icon-btn"
                 onClick={() => setViewingSource(null)}
+                aria-label="关闭"
               >
-                关闭
+                <IconX size={17} />
               </button>
             </header>
             <pre className="content modal-content">
@@ -699,7 +975,7 @@ export default function App() {
         </div>
       )}
 
-            {settingsOpen && (
+      {settingsOpen && (
         <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
           <div
             className="modal settings-modal"
@@ -709,104 +985,113 @@ export default function App() {
             onClick={(event) => event.stopPropagation()}
           >
             <header className="modal-header">
-              <div>
-                <h2>AI 设置</h2>
-                <p className="hint">
-                  保存在 backend/data/llm.json，不进数据库，也不进备份
-                </p>
+              <div className="modal-heading">
+                <span className="modal-icon accent">
+                  <IconSettings size={19} />
+                </span>
+                <div>
+                  <h2>AI 设置</h2>
+                  <p className="hint">
+                    保存在 backend/data/llm.json，不进数据库，也不进备份
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
-                className="secondary"
+                className="icon-btn"
                 onClick={() => setSettingsOpen(false)}
+                aria-label="关闭"
               >
-                关闭
+                <IconX size={17} />
               </button>
             </header>
 
             {settingsLoading ? (
-              <p className="muted">加载中……</p>
+              <p className="muted settings-loading">加载中……</p>
             ) : (
               <>
-                <label className="field">
-                  <span>Provider</span>
-                  <select
-                    value={settingsForm.provider}
-                    onChange={(event) =>
-                      setSettingsForm({
-                        ...settingsForm,
-                        provider: event.target.value,
-                      })
-                    }
-                  >
-                    <option value="fake">fake（不联网）</option>
-                    <option value="deepseek">deepseek</option>
-                    <option value="siliconflow">siliconflow</option>
-                  </select>
-                </label>
+                <div className="settings-fields">
+                  <label className="field">
+                    <span>Provider</span>
+                    <select
+                      value={settingsForm.provider}
+                      onChange={(event) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          provider: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="fake">fake（不联网）</option>
+                      <option value="deepseek">deepseek</option>
+                      <option value="siliconflow">siliconflow</option>
+                    </select>
+                  </label>
 
-                <label className="field">
-                  <span>Model</span>
-                  <input
-                    value={settingsForm.model}
-                    maxLength={200}
-                    placeholder="deepseek-chat / Qwen/Qwen2.5-7B-Instruct"
-                    onChange={(event) =>
-                      setSettingsForm({
-                        ...settingsForm,
-                        model: event.target.value,
-                      })
-                    }
-                  />
-                </label>
+                  <label className="field">
+                    <span>Model</span>
+                    <input
+                      value={settingsForm.model}
+                      maxLength={200}
+                      placeholder="deepseek-chat / Qwen/Qwen2.5-7B-Instruct"
+                      onChange={(event) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          model: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
 
-                <label className="field">
-                  <span>Base URL（留空用默认地址）</span>
-                  <input
-                    value={settingsForm.base_url}
-                    maxLength={2048}
-                    placeholder="https://api.deepseek.com/v1"
-                    onChange={(event) =>
-                      setSettingsForm({
-                        ...settingsForm,
-                        base_url: event.target.value,
-                      })
-                    }
-                  />
-                </label>
+                  <label className="field">
+                    <span>Base URL（留空用默认地址）</span>
+                    <input
+                      value={settingsForm.base_url}
+                      maxLength={2048}
+                      placeholder="https://api.deepseek.com/v1"
+                      onChange={(event) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          base_url: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
 
-                <label className="field">
-                  <span>API Key</span>
-                  <input
-                    type="password"
-                    value={settingsForm.api_key}
-                    maxLength={2048}
-                    autoComplete="off"
-                    placeholder={
-                      settings?.api_key_configured
-                        ? `已配置 ${settings.api_key_hint ?? ""}，留空不修改`
-                        : "sk-..."
-                    }
-                    onChange={(event) =>
-                      setSettingsForm({
-                        ...settingsForm,
-                        api_key: event.target.value,
-                      })
-                    }
-                  />
-                </label>
+                  <label className="field">
+                    <span>API Key</span>
+                    <input
+                      type="password"
+                      value={settingsForm.api_key}
+                      maxLength={2048}
+                      autoComplete="off"
+                      placeholder={
+                        settings?.api_key_configured
+                          ? `已配置 ${settings.api_key_hint ?? ""}，留空不修改`
+                          : "sk-..."
+                      }
+                      onChange={(event) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          api_key: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                </div>
 
                 {!canSubmitSettings && (
-                  <p className="hint">真实模型必须填写 Model</p>
+                  <p className="hint settings-tip">真实模型必须填写 Model</p>
                 )}
 
                 {settingsMessage && (
                   <p className="settings-message">{settingsMessage}</p>
                 )}
 
-                <div className="actions">
+                <div className="modal-foot actions">
                   <button
                     type="button"
+                    className="btn btn-primary"
                     onClick={saveSettings}
                     disabled={!canSubmitSettings || settingsSaving}
                   >
@@ -814,7 +1099,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className="secondary"
+                    className="btn btn-ghost"
                     onClick={testSettings}
                     disabled={!canSubmitSettings || settingsTesting || settingsSaving}
                   >
@@ -822,7 +1107,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className="secondary"
+                    className="btn btn-ghost"
                     onClick={clearApiKey}
                     disabled={!settings?.api_key_configured || settingsSaving}
                   >
@@ -830,7 +1115,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className="secondary"
+                    className="btn btn-ghost"
                     onClick={resetSettings}
                     disabled={settingsSaving}
                   >
