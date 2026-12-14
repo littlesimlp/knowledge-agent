@@ -27,6 +27,7 @@ class LLMConfig:
     api_key: str
     timeout_seconds: float
     max_input_chars: int
+    max_output_tokens: int
 
 
 def config_path() -> Path:
@@ -63,6 +64,7 @@ def load_llm_config() -> LLMConfig:
         api_key=overrides.get("api_key", settings.llm_api_key).strip(),
         timeout_seconds=settings.llm_timeout_seconds,
         max_input_chars=settings.llm_max_input_chars,
+        max_output_tokens=settings.llm_max_output_tokens,
     )
 
 

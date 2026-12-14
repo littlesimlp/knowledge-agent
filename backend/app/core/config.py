@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 30.0
     # 送给模型的文本上限：整份 300 页 PDF 不可能塞进上下文
     llm_max_input_chars: int = 8000
+    # 单次输出上限：控制延迟和费用
+    llm_max_output_tokens: int = 1024
 
     db_host: str = "127.0.0.1"
     db_port: int = 5432

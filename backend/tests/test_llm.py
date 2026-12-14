@@ -7,7 +7,7 @@ import pytest
 
 from app.services.llm.base import EntrySuggestion, LLMError
 from app.services.llm.fake import FakeProvider
-from app.services.llm.openai_compat import parse_suggestion
+from app.services.llm.openai_compat import OpenAICompatProvider, parse_suggestion
 
 
 def test_parse_clean_json() -> None:
@@ -109,3 +109,41 @@ async def test_fake_provider_can_raise() -> None:
 
     with pytest.raises(LLMError, match="模拟超时"):
         await provider.suggest_entry("任意文本")
+
+def _provider() -> OpenAICompatProvider:
+    return OpenAICompatProvider(
+        name="deepseek",
+        base_url="http://example.invalid",
+        api_key="k",
+        model="deepseek-chat",
+        timeout_seconds=1,
+        max_input_chars=100,
+        max_output_tokens=100,
+    )
+
+
+async def test_suggest_retries_once_on_bad_json(monkeypatch) -> None:
+    provider = _provider()
+    replies = ["不是 JSON", '{"title":"重试成功"}']
+
+    async def fake_chat(messages):
+        return replies.pop(0)
+
+    monkeypatch.setattr(provider, "_chat", fake_chat)
+
+    result = await provider.suggest_entry("text")
+
+    assert result.title == "重试成功"
+
+
+async def test_suggest_gives_up_after_two_bad_json(monkeypatch) -> None:
+    provider = _provider()
+    replies = ["bad", "still bad"]
+
+    async def fake_chat(messages):
+        return replies.pop(0)
+
+    monkeypatch.setattr(provider, "_chat", fake_chat)
+
+    with pytest.raises(LLMError):
+        await provider.suggest_entry("text")

@@ -6,7 +6,8 @@ DeepSeek 和 SiliconFlow 都用这套协议，差异只有 base_url 和 model
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import TypeVar
 
 import httpx
 
@@ -19,6 +20,7 @@ _TITLE_MAX = 200
 _CATEGORY_MAX = 100
 _KEYWORDS_MAX = 8
 _ANSWER_MAX = 4000
+T = TypeVar("T")
 
 _SYSTEM_PROMPT = """你是技术知识库的整理助手。用户会给你一段技术资料，你要提取元信息。
 
@@ -164,6 +166,7 @@ class OpenAICompatProvider:
         model: str,
         timeout_seconds: float,
         max_input_chars: int,
+        max_output_tokens: int,
     ) -> None:
         self.name = name
         self._base_url = base_url.rstrip("/")
@@ -171,31 +174,50 @@ class OpenAICompatProvider:
         self._model = model
         self._timeout = timeout_seconds
         self._max_input_chars = max_input_chars
+        self._max_output_tokens = max_output_tokens
 
     async def suggest_entry(self, text: str) -> EntrySuggestion:
-        content = await self._chat(
+        return await self._chat_json(
             [
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": text[: self._max_input_chars]},
-            ]
+            ],
+            parse_suggestion,
         )
-        return parse_suggestion(content)
 
     async def answer(self, question: str, contexts: Sequence[str]) -> AnswerDraft:
         question_part = f"\n\n问题：{question}"
         materials = "\n\n".join(contexts)
-        # 问题必须保留；只截断资料部分
         budget = max(
             0,
             self._max_input_chars - len(_ANSWER_SYSTEM_PROMPT) - len(question_part),
         )
-        content = await self._chat(
+        return await self._chat_json(
             [
                 {"role": "system", "content": _ANSWER_SYSTEM_PROMPT},
                 {"role": "user", "content": f"资料：\n{materials[:budget]}{question_part}"},
-            ]
+            ],
+            parse_answer,
         )
-        return parse_answer(content)
+
+    async def _chat_json(
+        self,
+        messages: list[dict[str, str]],
+        parse: Callable[[str], T],
+    ) -> T:
+        last_error: LLMError | None = None
+        for attempt in range(2):
+            content = await self._chat(messages)
+            try:
+                return parse(content)
+            except LLMError as exc:
+                last_error = exc
+                logger.warning(
+                    "model output parse failed (attempt %d/2): %s",
+                    attempt + 1,
+                    exc,
+                )
+        raise LLMError(f"模型返回无法解析（已重试一次）：{last_error}") from last_error
 
     async def _chat(self, messages: list[dict[str, str]]) -> str:
         if not self._api_key:
@@ -204,6 +226,7 @@ class OpenAICompatProvider:
             raise LLMError("缺少模型名：请在 .env 设置 LLM_MODEL")
 
         payload = {
+            "max_tokens": self._max_output_tokens,
             "model": self._model,
             "messages": messages,
             "temperature": 0.2,

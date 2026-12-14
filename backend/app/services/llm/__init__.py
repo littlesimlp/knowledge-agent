@@ -17,7 +17,6 @@ _DEFAULT_BASE_URLS = {
     "siliconflow": "https://api.siliconflow.cn/v1",
 }
 
-
 def get_llm_provider() -> LLMProvider:
     config = load_llm_config()
     provider = config.provider
@@ -36,4 +35,5 @@ def get_llm_provider() -> LLMProvider:
         model=config.model,
         timeout_seconds=config.timeout_seconds,
         max_input_chars=config.max_input_chars,
+        max_output_tokens=config.max_output_tokens,
     )
