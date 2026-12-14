@@ -1,0 +1,321 @@
+# Knowledge Agent — 当前上下文交接（Agent Handoff）
+
+> 更新时间：2026-12-14 15:05（Asia/Shanghai）
+> 仓库：`D:\personal-agent`
+> 用途：给接手的 agent 快速恢复上下文。需求与验收以 `docs/01-srs.md` 为准，本文只记录“现在是什么状态”。
+> 状态基线：`main` = `origin/main` = `1c86c83`（PR #35 合并后）
+
+---
+
+## 1. 一句话目标
+
+把读过的技术资料变成**可检索、可追溯的个人知识库**：导入 PDF/Markdown/TXT → AI 生成整理建议 → 用户确认写入 → 关键词检索 → 带引用问答。
+
+当前额外目标：**准备一个线上面试可展示的版本**（尚未上线，认证和部署都未做）。
+
+---
+
+## 2. 当前快照（先读这一节）
+
+| 项 | 状态 |
+|---|---|
+| Git 分支 | `main` = `origin/main` = `origin/HEAD` = `1c86c83`（PR #35 `Feat/deepseek real` squash merge） |
+| 工作区 | 干净；`docs/handoff/05-agent-context.md` 曾未跟踪，本次同步后入库 |
+| 远端分支 | 仅 `origin/main` / `origin/HEAD`；`feat/prod-backup`、`feat/deepseek-real` 均已删除 |
+| PR | **#34 `Feat/prod backup` (M5-3)、#35 `Feat/deepseek real` 均已 merged**；#35 的 CI 三个 job 全绿 |
+| Docker Desktop | **运行中**；4 个容器 healthy：`knowledge-agent-prod-{api,web,db}-1`、`personal-agent-db-1` |
+| 生产环境 | 三容器 healthy，仅 `127.0.0.1:8080` 暴露；**无认证，不得暴露公网** |
+| 测试 | **109 passed**（13.57s）；`ruff check .` All checks passed；`pnpm lint` 0 warning、`pnpm build` 通过 |
+| 真实模型 | **仍未接入**：`.env` 是 `LLM_PROVIDER=fake`、key 为空；`backend/data/llm.json` 也是 fake；生产 `data-prod/llm.json` 不存在 |
+| Alembic head | `0de511119ced` |
+| API | 13 条路径 / 18 个操作（无认证） |
+| 前端 | React 19 + TS + Vite；视觉已重构（CSS 变量设计系统、深色模式、内联 SVG 图标），lint/build 为绿 |
+
+> 结论：功能主体（M0–M5）与 Git/CI 收尾均已完成；下一步是**把 DeepSeek 真实模型接上并验收**，再做认证和上线。
+
+---
+
+## 3. 里程碑
+
+| 里程碑 | 内容 | 状态 |
+|---|---|---|
+| M0 | FastAPI + PostgreSQL + Docker + CI 骨架 | ✅ |
+| M1 | 条目 CRUD、Alembic、独立测试库 | ✅ |
+| M2 | PDF/Markdown/TXT 解析、来源记录 | ✅ |
+| M3 | AI 整理建议、前端确认式写入 | ✅（仅 fake provider 验收过） |
+| M4 | pg_trgm 检索、RAG 问答、引用校验 | ✅ |
+| M5-1a/1b | 手工备份恢复、`drill.py` 一键演练 | ✅ |
+| M5-2a | 前端配置 provider/model/key、`llm.json` | ✅ |
+| M5-2b | 同源生产部署（nginx + compose + 独立卷） | ✅ |
+| M5-3 | 生产备份 + Windows 计划任务（保留 7 份） | ✅ 已随 PR #34 合并 |
+| M6-0 | **接入 DeepSeek 真实模型并验收** | 🟡 适配层加固代码已随 #35 合并；**真实模型仍未配置、未验收** |
+| M6-1 | 单用户认证（登录页 + cookie，保护所有 API） | ⬜ 未开始 |
+| M6-2 | 线上部署（香港 VPS + Caddy HTTPS + 域名） | ⬜ 未开始 |
+| M6-3 | 演示数据 + 作品集展示 | ⬜ 未开始 |
+
+---
+
+## 4. 技术栈与架构
+
+### 后端
+
+- Python 3.12、FastAPI、async SQLAlchemy 2.x、asyncpg、Alembic、PostgreSQL 16
+- 依赖管理：`uv`（`backend/pyproject.toml` + `uv.lock`）
+- 入口：`backend/app/main.py`
+- 分层：
+  - `app/api/routes/`：entries / imports / suggestions / search / ask / sources / settings
+  - `app/services/`：解析、检索、RAG、LLM 适配、文件存储
+  - `app/models/`、`app/schemas/`
+- 迁移：`backend/alembic/versions/`，head `0de511119ced`
+
+### LLM 适配层
+
+- 业务层只依赖 `LLMProvider` 协议（`suggest_entry` / `answer`）
+- 实现：
+  - `FakeProvider`：默认，CI/本地不联网
+  - `OpenAICompatProvider`：DeepSeek / SiliconFlow 共用
+- 供应商只作为配置：`provider` / `base_url` / `model` / `api_key`
+- 运行时配置覆盖 `.env`：`backend/data/llm.json`（开发）、`backend/data-prod/llm.json`（生产）
+- key 只写不读：API 返回打码；保存后不重启生效
+- 决策：`D-021`（DeepSeek + SiliconFlow，一个适配器，JSON 解析失败重试一次）
+
+### 前端
+
+- React 19 + TypeScript + Vite 8 + pnpm；无 router/UI 库
+- `frontend/src/App.tsx`：列表、详情、建议、上传、提问、设置；`App.css` 为 CSS 变量设计系统（浅/深色主题、响应式）；`icons.tsx` 为 18 个内联 SVG 图标（零依赖）
+- 视觉重构只改展示层，state / API 调用 / 业务规则原样保留
+- API 只写相对路径 `/api/...`，开发用 Vite proxy，生产用 nginx 反代
+- 关键约束：不引入 CORS，保持同源（D-023）
+
+### 部署
+
+- 开发：`docker-compose.yml`（db + api，api 映射 8000）
+- 生产：`docker-compose.prod.yml`（db + api + web/nginx）
+  - 只有 `127.0.0.1:8080` 发布到宿主
+  - `api` 启动时 `alembic upgrade head && uvicorn`
+  - 生产卷：`knowledge-agent-prod_pgdata`
+  - 生产上传：`backend/data-prod/`
+  - 开发卷：`personal-agent_pgdata`；开发上传：`backend/data/`
+- 容器 restart policy：`unless-stopped`；Docker Desktop 启动后会自动恢复
+
+---
+
+## 5. 最近合并的改动（PR #35）
+
+分支 `feat/deepseek-real` rebase 到 `6c07c73`（#34 合并后的 main）后，经 PR **#35** squash 合并为 `1c86c83`。合并前共 3 个 commit：
+
+| Commit | 内容 |
+|---|---|
+| `f133371` | M6-0 加固：`LLM_MAX_OUTPUT_TOKENS`（默认 1024）、`_chat_json` 解析失败重试一次、2 条新单测 |
+| `3059f79` | 前端视觉重构：`App.tsx` 展示层、`App.css` 设计系统、新增 `icons.tsx`、`index.html` 元信息 |
+| `dee1ab8` | 协作规范：新增 `AGENTS.md`，`.gitignore` 忽略本地 `.workbuddy/` 记忆目录 |
+
+M6-0 代码改动明细（原 6 个文件，+78/-12）：
+
+1. 新增 `LLM_MAX_OUTPUT_TOKENS`（默认 1024），请求带 `max_tokens`，控制成本/延迟；
+2. `_chat_json`：模型返回不可解析时**重试一次**，两次失败才抛 `LLMError`（补齐 D-021）；
+3. 新增两条单测：第一次坏 JSON、第二次成功 → 返回成功；两次坏 JSON → 抛 `LLMError`；
+4. 测试文件新增 `_provider()` 构造 `OpenAICompatProvider`。
+
+提交前修掉的格式问题：`openai_compat.py:220` 行尾空格、`test_llm.py` 末尾缺换行。注意 `ruff check . --fix` **修不了行尾空格**（D-013 规则集不含 W291），当时是精确按字节修的；`git diff --check` 现已干净。
+
+> `.env` 新增变量已同步 `.env.example`；无数据库结构改动（无需迁移）、无接口语义变化（README API 一节无需更新）。
+
+---
+
+## 6. 已知问题与风险
+
+### 6.1 当前环境
+
+1. **Docker Desktop 运行中**（2026-12-14 15:00 实测）：4 个容器 healthy，开发库 5432 可用，`109 passed`；生产容器因 `unless-stopped` 自动恢复。
+2. **真实模型未配置**：provider 仍是 `fake`，key 为空；一次真实 API 都没调过。
+3. **代理**：`127.0.0.1:7890` 实测握手失败（schannel SSL/TLS）；GitHub 直连与 `api.github.com` 可用，push/PR 正常。
+
+### 6.2 Git / 流程
+
+4. **PR #34 / #35 均已合并**：`6c07c73`、`1c86c83` 在 main；两个远端特性分支已删。本地 `feat/deepseek-real` 仍指向 `dee1ab8`（`[gone]`），可 `git branch -D` 清理——squash merge 后 `-d` 会误判未合并。
+5. **阶段 0 收尾已完成**：`git diff --check` 干净、109 passed、ruff 全绿、CI 三 job 全绿、main 同步。
+6. **uv.lock 曾被镜像源污染**：`UV_DEFAULT_INDEX` 设成清华源时，`uv lock` / `uv run` 可能把 lock 里 URL 全改写。
+   - 锁文件只用官方源；
+   - 日常用 `uv run --frozen`；
+   - 看到 lock 几百行 diff 先怀疑 index。
+
+### 6.3 上线前必须解决
+
+7. **没有认证**：`/api/settings/llm`、所有条目/上传接口都无鉴权；**绝不能直接暴露公网**。
+8. **线上部署未做**：域名已有，云服务器未买；大陆区域要 ICP 备案，推荐香港/新加坡免备案。
+9. **演示数据**：不能把个人真实笔记放公网；上线前要 seed 一套演示数据。
+10. **备份**：生产已纳入 `drill.py`，但备份与数据同盘，**不防整机/磁盘损坏**；异地副本暂缓（用户确认接受）。
+11. **计划任务**：`KnowledgeAgentProdBackup` 依赖 Docker Desktop 运行，默认只在用户登录时跑；
+    曾因 `DisallowStartIfOnBatteries=True` 返回 `0x800710E0`，修复命令已给，需确认是否已应用。
+
+### 6.4 数据隔离
+
+12. 开发/生产已分开：
+    - DB：`personal-agent_pgdata` vs `knowledge-agent-prod_pgdata`
+    - 上传/配置：`backend/data` vs `backend/data-prod`
+    - 之前共用时在开发 uploads 留过一个生产测试文件 `078a8e...md`；2026-12-14 检查已不存在。
+13. 生产设置不会继承开发设置；DeepSeek key 要在生产 UI 单独配置。
+
+---
+
+## 7. 运行手册
+
+### 7.1 启动生产（本机演示）
+
+```powershell
+Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+# 等 docker info 能输出
+cd D:\personal-agent
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml ps
+curl.exe -sS -o NUL -w "%{http_code}`n" http://127.0.0.1:8080/
+```
+
+期望：`db/api/web` 全部 healthy，仅 web 映射 `127.0.0.1:8080`。
+
+### 7.2 跑测试
+
+测试需要开发 Postgres（5432）：
+
+```powershell
+cd D:\personal-agent
+docker compose up -d db
+cd backend
+uv run --frozen python -m pytest -q
+uv run --frozen ruff check .
+```
+
+期望：**109 passed**、ruff 全绿。2026-12-14 实测：109 passed in 13.57s、All checks passed。
+
+> 测试库是 `knowledge_test`；不要指向生产库。
+
+### 7.3 前端
+
+```powershell
+cd D:\personal-agent\frontend
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm build
+```
+
+### 7.4 备份演练
+
+开发：
+
+```powershell
+cd D:\personal-agent\backend
+uv run --frozen python scripts\drill.py
+```
+
+生产：
+
+```powershell
+cd D:\personal-agent\backend
+uv run --frozen python scripts\drill.py `
+  --compose-file ..\docker-compose.prod.yml `
+  --uploads-dir ..\backend\data-prod\uploads `
+  --label prod
+```
+
+生产包装脚本：`backend/scripts/backup-prod.ps1`；计划任务 `KnowledgeAgentProdBackup` 每天 03:00，保留 7 份。
+
+### 7.5 常用检查
+
+```powershell
+docker compose -f docker-compose.prod.yml logs --tail=100 api
+docker compose -f docker-compose.prod.yml exec -T db psql -U knowledge -d knowledge -c "\dt"
+git status -sb
+git diff --stat
+```
+
+---
+
+## 8. 下一步（按顺序）
+
+### 第一步：M6-0 真实模型验收
+
+前置均已完成：Docker/开发库正常、109 passed、Git/CI 收尾干净、`main` 同步。现在只差接真实模型：
+
+1. 去 <https://platform.deepseek.com> 创建 API key（不要贴聊天/提交）；
+2. 打开生产 UI `http://127.0.0.1:8080` → 设置：
+   - provider `deepseek`
+   - model `deepseek-chat`
+   - base URL 留空
+   - 填 key → 保存 → 测试连接
+3. 真实验收：
+   - 导入一篇技术笔记，生成建议（真实中文标题/摘要/关键词）；
+   - 提问一个只有该笔记能回答的问题，检查 `grounded=true`、引用编号正确；
+   - 错误 key 返回明确错误，但手动 CRUD/检索仍可用；
+   - 记录耗时/成本；
+4. 写一条「真实模型验收记录」进 `docs/handoff/`。
+
+> 生产设置不会继承开发设置；DeepSeek key 要在生产 UI 单独配置（或服务器 `.env`）。
+
+### 第二步：M6-1 认证（上线前硬门槛）
+
+单用户应用内登录：
+
+- 环境变量：`APP_ENV` / `AUTH_USERNAME` / `AUTH_PASSWORD_HASH`（scrypt）/ `AUTH_SECRET` / `AUTH_COOKIE_SECURE`
+- 路由：`POST /api/auth/login`、`POST /api/auth/logout`、`GET /api/auth/me`
+- 中间件保护除 `/health`、`/api/auth/login` 外的所有路径；
+- 生产环境缺少 hash/secret 时拒绝启动；
+- 前端启动先查 `/api/auth/me`，401 显示登录页；
+- 测试：未登录 401、登录后可用、登出后 401、错误密码 401。
+
+### 第三步：M6-2 线上部署
+
+推荐：
+
+- 阿里云/腾讯云**香港轻量应用服务器**，2C2G / Ubuntu 24.04，免 ICP 备案；
+- 已有域名加 A 记录；
+- Caddy 自动 HTTPS，反代到生产 compose 的 web；
+- 防火墙只开 22（限制来源）、80、443；**不要把 8080 暴露公网**；
+- 服务器上单独 `.env`、`data-prod`、数据库卷；
+- 上线前必须完成认证。
+
+### 第四步：M6-3 演示数据
+
+- 用 seed 脚本或 API 导入 6–10 条技术笔记（Docker、PostgreSQL、RAG、FastAPI 等）；
+- 不放个人真实笔记；
+- README 加线上地址、演示账号（如需要）、截图；
+- 面试时展示：导入 → AI 建议 → 确认写入 → 检索 → 带引用问答。
+
+---
+
+## 9. 协作约束（给接手的 agent）
+
+- 用户使用中文；解释先给结论，再给命令/代码。
+- 用户偏好自己执行终端操作；**不要擅自改环境、删数据、启动/停止生产栈**，先说明。
+- 文档修改前先确认；代码改动要给 diff/完整片段。
+- **绝不提交**：`.env`、API key、`backend/data/`、`backend/data-prod/`、`backups/`、`node_modules/`、`.venv/`。
+- **绝不对生产执行**：`docker compose -f docker-compose.prod.yml down -v`（会删 `knowledge-agent-prod_pgdata`）。
+- 真实模型 key 只通过 UI 或本地 `.env` 配置，不写进聊天、文档、日志。
+- 上线前没有认证就不要把端口/服务暴露到公网。
+- 备份同盘、无异地副本是用户已知并接受的限制；不要声称有灾备。
+
+---
+
+## 10. 文档索引
+
+| 文档 | 内容 |
+|---|---|
+| `docs/01-srs.md` | 需求、验收标准、业务规则 |
+| `docs/02-design.md` | 技术设计、数据流、测试方案 |
+| `docs/handoff/00-project-state.md` | 项目状态、目录、坑、进度 |
+| `docs/handoff/01-decisions.md` | D-001 ~ D-028 决策 |
+| `docs/handoff/02-env-notes.md` | 本机环境差异 |
+| `docs/handoff/03-issue-log.md` | 问题全记录 |
+| `docs/handoff/04-backup-restore.md` | 备份/恢复/RPO/RTO |
+| `README.md` | 快速开始、API 表、部署 |
+
+---
+
+## 11. 最近一次验证记录
+
+- 2026-12-04：生产三容器 healthy；同源上传/提问/重启持久化通过；M5-3 生产 drill PASS（1/1/1，文件 1/1）；计划任务 `LastTaskResult=0`。
+- 2026-12-04：真实模型适配层改动完成，**109 tests passed**；但当时未配置 key。
+- 2026-12-14（上午）：Docker 未启动，测试 109 errors（连接拒绝）；LLM 配置仍为 fake；M6 改动未提交。
+- 2026-12-14（下午）：4 容器 healthy；**109 passed**、`ruff check .` 全绿、`pnpm lint`/`pnpm build` 通过；PR #34、#35 依次合并，#35 的 CI 三 job（Lint & Test / Docker build / Frontend lint & build）全 success；`git diff --check` 干净。
+
+> 环境已恢复，接手后直接从「§8 第一步 M6-0 真实模型验收」开始；不要再按上午的快照去启动 Docker 或补提交。
