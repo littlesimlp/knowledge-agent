@@ -1,7 +1,8 @@
-# 备份与恢复演练（M5-1a）
+# 备份与恢复演练（M5-1 / M5-3）
 
-> 状态：**M5-1a / M5-1b 已完成（2026-11-06 / 2026-11-10）**；下一步 M5-2 部署。
-> 结论：本地一次完整备份 + 独立库/独立目录恢复通过，行数与文件哈希全部一致。
+> 状态：**M5-1a / M5-1b / M5-3 已完成（2026-11-06 / 11-10 / 12-03）**；
+> 计划任务已配置。
+> 结论：开发与生产都完成过“备份 → 独立库/目录恢复 → 行数与哈希校验”，全部通过。
 
 ## 1. 备份范围
 
@@ -12,7 +13,7 @@
 | 代码 | git 仓库 | ❌ 由 git 管理 |
 | `.env` / 密钥 | 本机文件 | ❌ **不进备份包**，单独存密码管理器 |
 | 前端保存的 LLM 配置 | `backend/data/llm.json` | ❌ 含 key，不进备份包；恢复后重新填 |
-| **生产数据** | 卷 `knowledge-agent-prod_pgdata` + `backend/data-prod/` | ❌ **当前 `drill.py` 未覆盖，M5-3 补** |
+| **生产数据** | 卷 `knowledge-agent-prod_pgdata` + `backend/data-prod/` | ✅ `drill.py --label prod`（M5-3） |
 | 备份产物 | `backups/`（本机） | ❌ 已 gitignore |
 
 ## 2. 一次完整备份
@@ -130,11 +131,14 @@ $res.citations.Count
 
 ## 9. 已知限制
 
-- 备份和数据在同一台机器（`D:\personal-agent\backups`），**不能防磁盘损坏**；需要异地/云盘副本。
+- 备份和数据在同一台机器（`D:\personal-agent\backups`），**不能防整机/磁盘损坏**。
+  本项目暂无云存储，**异地副本暂缓**；这是已知且接受的限制，不要误以为有灾备。
 - 备份未加密；dump 包含全部知识正文，注意存放权限。
 - `.env` 和 `backend/data/llm.json` 不在包内；恢复后需要单独还原配置、重新填 key。
 - 脚本已覆盖本地演练，但依赖本机 Docker Compose；CI 里还没有自动跑恢复演练。
 - `knowledge_restore` 是一次性库，演练后应删除，避免占用。
+- 生产恢复测试仍在**同一个 PostgreSQL 容器**里建临时库，只验证 dump 可恢复，
+  不能防容器/卷所在磁盘损坏。
 
 ## 10. M5-1b 一键演练（2026-11-10）
 
@@ -158,9 +162,32 @@ uv run python scripts\drill.py --keep-restore
 
 首次 11.1 s 是冷启动（容器/文件缓存未热），二次 1.4 s 更接近稳定值。
 
-## 11. 之后
+## 11. 生产环境（M5-3，2026-12-03）
 
-1. 备份进计划任务（每日）；
-2. 增加一份异地副本；
-3. 每季度完整演练一次并更新本文件；
-4. M5-3：让 `drill.py` 支持 `--compose-file docker-compose.prod.yml`，覆盖生产卷。
+```powershell
+cd D:\personal-agent\backend
+uv run python scripts\drill.py `
+  --compose-file ..\docker-compose.prod.yml `
+  --uploads-dir ..\backend\data-prod\uploads `
+  --label prod
+```
+
+- 备份落 `backups/prod/<时间戳>/`，与开发 `backups/dev/` 分开；
+- 只创建/删除生产容器里的 `knowledge_restore`，不动 `knowledge`；
+- 本次结果：dump 8.3 KB、uploads 0.3 KB、备份 1.6 s、恢复 2.6 s；
+  行数 1/1/1、文件 1/1 SHA256 全等；演练后生产 API 仍返回原条目。
+
+## 12. 计划任务（2026-12-03）
+
+- 任务名：`KnowledgeAgentProdBackup`
+- 触发：每天 03:00（Windows Task Scheduler）
+- 执行：`backend/scripts/backup-prod.ps1` → `uv run --frozen python scripts\drill.py ... --label prod`
+- 保留：`backups/prod/` 下最近 **7** 份时间戳目录
+- 日志：`backups/prod/last-run.log`
+- 验证：手动 `Start-ScheduledTask` 后 `LastTaskResult=0`，日志 `result : PASS`
+- 限制：任务默认只在**用户登录时**运行；机器关机/睡眠会跳过
+
+## 13. 之后
+
+1. 异地副本暂缓（无云存储），同盘备份不防整机/磁盘损坏；
+2. 每季度完整演练一次并更新本文件。

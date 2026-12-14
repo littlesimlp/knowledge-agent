@@ -1,11 +1,17 @@
-"""M5-1b: 一键备份 + 恢复演练。
+r"""M5-1b / M5-3: 一键备份 + 恢复演练。
 
-在 backend/ 目录下运行：
+在 backend/ 目录下运行（默认开发环境）：
     uv run python scripts/drill.py
     uv run python scripts/drill.py --keep-restore
 
+生产环境：
+    uv run python scripts/drill.py `
+        --compose-file ..\docker-compose.prod.yml `
+        --uploads-dir ..\backend\data-prod\uploads `
+        --label prod
+
 流程：pg_dump -> 打包 uploads -> 恢复到 knowledge_restore -> 校验行数与 SHA256。
-不修改开发库 knowledge；失败返回非零退出码。
+只创建/删除 knowledge_restore，不修改源库；失败返回非零退出码。
 """
 
 from __future__ import annotations
@@ -16,11 +22,13 @@ import json
 import subprocess
 import tarfile
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-UPLOADS_DIR = REPO_ROOT / "backend" / "data" / "uploads"
+DEFAULT_COMPOSE = REPO_ROOT / "docker-compose.yml"
+DEFAULT_UPLOADS = REPO_ROOT / "backend" / "data" / "uploads"
 BACKUPS_DIR = REPO_ROOT / "backups"
 
 DB_SERVICE = "db"
@@ -36,8 +44,16 @@ COUNT_SQL = (
 )
 
 
-def compose(*args: str) -> list[str]:
-    return ["docker", "compose", *args]
+@dataclass(frozen=True)
+class DrillConfig:
+    compose_file: Path
+    uploads_dir: Path
+    backup_root: Path
+    label: str
+
+
+def compose(config: DrillConfig, *args: str) -> list[str]:
+    return ["docker", "compose", "-f", str(config.compose_file), *args]
 
 
 def run(args: list[str]) -> None:
@@ -45,9 +61,10 @@ def run(args: list[str]) -> None:
     subprocess.run(args, cwd=REPO_ROOT, check=True)
 
 
-def psql(db: str, sql: str) -> str:
+def psql(config: DrillConfig, db: str, sql: str) -> str:
     result = subprocess.run(
         compose(
+            config,
             "exec", "-T", DB_SERVICE,
             "psql", "-U", DB_USER, "-d", db, "-Atc", sql,
         ),
@@ -78,9 +95,9 @@ def tree_manifest(root: Path) -> dict[str, str]:
     }
 
 
-def pack_uploads(target: Path) -> None:
+def pack_uploads(config: DrillConfig, target: Path) -> None:
     with tarfile.open(target, "w:gz") as archive:
-        archive.add(UPLOADS_DIR, arcname="uploads")
+        archive.add(config.uploads_dir, arcname="uploads")
 
 
 def unpack_uploads(archive: Path, destination: Path) -> None:
@@ -95,22 +112,24 @@ def human_size(size: int) -> str:
     return f"{size / 1024 / 1024:.2f} MB"
 
 
-def dump_database(target: Path) -> None:
+def dump_database(config: DrillConfig, target: Path) -> None:
     run(
         compose(
+            config,
             "exec", "-T", DB_SERVICE,
             "pg_dump", "-U", DB_USER, "-d", DB_NAME, "-Fc", "-f", CONTAINER_DUMP,
         )
     )
-    run(compose("cp", f"{DB_SERVICE}:{CONTAINER_DUMP}", str(target)))
+    run(compose(config, "cp", f"{DB_SERVICE}:{CONTAINER_DUMP}", str(target)))
 
 
-def restore_database(dump: Path) -> None:
-    psql(DB_NAME, f"drop database if exists {RESTORE_DB} with (force);")
-    psql(DB_NAME, f"create database {RESTORE_DB};")
-    run(compose("cp", str(dump), f"{DB_SERVICE}:{CONTAINER_DUMP}"))
+def restore_database(config: DrillConfig, dump: Path) -> None:
+    psql(config, DB_NAME, f"drop database if exists {RESTORE_DB} with (force);")
+    psql(config, DB_NAME, f"create database {RESTORE_DB};")
+    run(compose(config, "cp", str(dump), f"{DB_SERVICE}:{CONTAINER_DUMP}"))
     run(
         compose(
+            config,
             "exec", "-T", DB_SERVICE,
             "pg_restore", "-U", DB_USER, "-d", RESTORE_DB,
             "--no-owner", "--exit-on-error", CONTAINER_DUMP,
@@ -121,18 +140,54 @@ def restore_database(dump: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="备份 + 恢复演练")
     parser.add_argument(
+        "--compose-file",
+        default=None,
+        help="compose 文件，默认 docker-compose.yml（开发）",
+    )
+    parser.add_argument(
+        "--uploads-dir",
+        default=None,
+        help="上传目录，默认 backend/data/uploads（开发）",
+    )
+    parser.add_argument(
+        "--label",
+        default="dev",
+        help="备份分类名，落在 backups/<label>/ 下（默认 dev）",
+    )
+    parser.add_argument(
         "--keep-restore",
         action="store_true",
         help="演练成功后也保留 knowledge_restore 库",
     )
     args = parser.parse_args()
 
-    if not UPLOADS_DIR.exists():
-        print(f"uploads dir not found: {UPLOADS_DIR}")
+    label = args.label.strip() or "dev"
+    if "/" in label or "\\" in label:
+        print(f"invalid label: {label}")
+        return 1
+
+    compose_file = (
+        Path(args.compose_file).resolve() if args.compose_file else DEFAULT_COMPOSE
+    )
+    uploads_dir = (
+        Path(args.uploads_dir).resolve() if args.uploads_dir else DEFAULT_UPLOADS
+    )
+    config = DrillConfig(
+        compose_file=compose_file,
+        uploads_dir=uploads_dir,
+        backup_root=BACKUPS_DIR,
+        label=label,
+    )
+
+    if not config.compose_file.exists():
+        print(f"compose file not found: {config.compose_file}")
+        return 1
+    if not config.uploads_dir.exists():
+        print(f"uploads dir not found: {config.uploads_dir}")
         return 1
 
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup_dir = BACKUPS_DIR / timestamp
+    backup_dir = config.backup_root / config.label / timestamp
     backup_dir.mkdir(parents=True, exist_ok=False)
     dump_path = backup_dir / "knowledge.dump"
     uploads_tar = backup_dir / "uploads.tar.gz"
@@ -149,9 +204,9 @@ def main() -> int:
 
     try:
         started = time.perf_counter()
-        dump_database(dump_path)
-        pack_uploads(uploads_tar)
-        source_manifest = tree_manifest(UPLOADS_DIR)
+        dump_database(config, dump_path)
+        pack_uploads(config, uploads_tar)
+        source_manifest = tree_manifest(config.uploads_dir)
         (backup_dir / "uploads-sha256.json").write_text(
             json.dumps(source_manifest, ensure_ascii=False, indent=2, sort_keys=True),
             encoding="utf-8",
@@ -159,12 +214,12 @@ def main() -> int:
         backup_seconds = time.perf_counter() - started
 
         started = time.perf_counter()
-        restore_database(dump_path)
+        restore_database(config, dump_path)
         unpack_uploads(uploads_tar, restore_dir)
         restore_seconds = time.perf_counter() - started
 
-        source_counts = psql(DB_NAME, COUNT_SQL)
-        restore_counts = psql(RESTORE_DB, COUNT_SQL)
+        source_counts = psql(config, DB_NAME, COUNT_SQL)
+        restore_counts = psql(config, RESTORE_DB, COUNT_SQL)
         if source_counts != restore_counts:
             failures.append(
                 f"row counts differ: source={source_counts} restore={restore_counts}"
@@ -187,7 +242,7 @@ def main() -> int:
         keep = True
     finally:
         subprocess.run(
-            compose("exec", "-T", DB_SERVICE, "rm", "-f", CONTAINER_DUMP),
+            compose(config, "exec", "-T", DB_SERVICE, "rm", "-f", CONTAINER_DUMP),
             cwd=REPO_ROOT,
             check=False,
             capture_output=True,
@@ -196,6 +251,7 @@ def main() -> int:
         if not keep:
             subprocess.run(
                 compose(
+                    config,
                     "exec", "-T", DB_SERVICE,
                     "psql", "-U", DB_USER, "-d", DB_NAME,
                     "-c", f"drop database if exists {RESTORE_DB} with (force);",
@@ -210,7 +266,7 @@ def main() -> int:
     tar_size = uploads_tar.stat().st_size if uploads_tar.exists() else 0
     print()
     print(
-        f"backup : {backup_dir}  "
+        f"[{config.label}] backup : {backup_dir}  "
         f"dump={human_size(dump_size)} uploads={human_size(tar_size)} "
         f"in {backup_seconds:.1f}s"
     )

@@ -106,9 +106,21 @@
 
 - **现象**：`uv.lock` diff 600+ 行，所有 `source` / `sdist` / `wheels` URL
   变成 `pypi.tuna.tsinghua.edu.cn`
-- **根因**：`UV_DEFAULT_INDEX` 参与 lock 解析，镜像源地址被写进锁文件
-- **修复**：`git checkout -- uv.lock` 后用官方源重新 `uv lock`（可 `--offline`）
+- **根因**：`UV_DEFAULT_INDEX` 参与 lock 解析，镜像源地址被写进锁文件；
+  `uv run` 不带 `--frozen` 时也会重新解析并重写 lock
+- **修复**：`git checkout -- uv.lock` 后用官方源重新 `uv lock`（可 `--offline`）；
+  日常命令用 `uv run --frozen`
 - **教训**：锁文件只记录官方源；加速下载用构建参数，不要污染 lock
+
+### A-11 包装脚本 `$ErrorActionPreference="Stop"` 把原生命令 stderr 当终止错误
+
+- **现象**：`backup-prod.ps1` 运行 `drill.py` 时 `exit=1`，日志只有一行标题；
+  手动执行 `uv run python scripts\drill.py` 却正常
+- **根因**：Windows PowerShell 5.1 下 `Stop` 会把 `uv` / `docker` 写到 stderr 的
+  正常进度当成 `NativeCommandError`，脚本在 `$LASTEXITCODE` 之前就退出
+- **修复**：包装脚本用 `$ErrorActionPreference = "Continue"`，靠 `$LASTEXITCODE` 判断成功；
+  输出用 `*>> $log` 落盘
+- **教训**：包装原生命令时不要用 `Stop` 当错误处理；原生命令的退出码才是事实
 
 ---
 
