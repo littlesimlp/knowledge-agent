@@ -156,8 +156,24 @@ curl.exe -sS -X POST "http://127.0.0.1:8080/api/entries/<id>/suggestions"
 |---|---|---|---|
 | 1 | 整句自然语言提问因 ILIKE 子串匹配而 `no_results` | 对 question 做关键词提取/分词后再检索，或引入向量检索；补一条测试用例 | 待评估 |
 | 2 | 仓库内 `deepseek-chat` 示例过时 | 文档类已随本次提交同步为 `deepseek-flash`；`.env.example` 注释、前端设置面板 placeholder、测试代码里的字符串待同步 | 见下 |
-| 3 | `docker-compose.prod.yml` 的 api environment 缺 `LLM_MAX_OUTPUT_TOKENS` | `config.py` 默认 1024 故功能正常；补一行 `LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-1024}` 让生产可配 | 待办 |
-| 4 | 生产 `web` 容器仍是美化前的旧前端镜像 | `docker compose -f docker-compose.prod.yml up -d --build web`（**不要** `down -v`） | 待办 |
+| 3 | `docker-compose.prod.yml` 的 api environment 缺 `LLM_MAX_OUTPUT_TOKENS` | `config.py` 默认 1024 故功能正常；补一行 `LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-1024}` 让生产可配 | ✅ 已修复（分支 `fix/prod-compose-web`） |
+| 4 | 生产 `web` 容器仍是美化前的旧前端镜像 | 重建 web 镜像并替换容器（**不要** `down -v`） | ✅ 已修复（见下方补充） |
 | 5 | `NFR-06` 可观测性未落地 | 记录 provider / 耗时 / 成功失败 / 失败原因 | 加分项 |
 
-> 本次只改文档与验收记录；`.env.example`、`frontend/src/App.tsx`、`backend/tests/` 中的过时字符串属于项目文件，改动由用户确认后再做，避免混入无关 PR。
+> 本提交只改文档与验收记录；`.env.example`、`frontend/src/App.tsx`、`backend/tests/` 中的过时字符串属于项目文件，改动由用户确认后再做，避免混入无关 PR。
+
+### 2026-12-15 补充：#3 / #4 已修复
+
+补配置行后先跑 `docker compose ... up -d --build web --dry-run`，发现一个**容易踩的坑**：该命令并不只动 web——compose 会把 `depends_on` 的 api 一起 reconcile，因 `api.environment` 变更而计划 `Image knowledge-agent-prod-api Building` + `api Recreate`，等于重新构建 713 MB 的 api 镜像。故改用三步精确控制，全程不重新 build api 镜像、不动 db、不删卷：
+
+```bash
+docker compose -f docker-compose.prod.yml build web
+docker compose -f docker-compose.prod.yml up -d --no-deps --no-build --wait web
+docker compose -f docker-compose.prod.yml up -d --no-deps --no-build --wait api
+```
+
+第 3 步用现有 api 镜像重建容器，让新 env 真正注入；api 无状态，数据在 `pgdata` 卷与 `./backend/data-prod` 挂载里，重启无数据风险。
+
+**修复后验证**：三容器 healthy（db 保持 `Up 44 minutes`，未被触碰）；`docker inspect` 确认 api env 含 `LLM_MAX_OUTPUT_TOKENS=1024`；web 首页返回新版 `index-BIx3e4eS.css` / `index-DLJXakzF.js` 与中文标题；灯塔条目数据保留；`POST /api/settings/llm/test` 仍返回 `{"ok":true,"provider":"deepseek"}`。
+
+> 注意：容器内 `LLM_PROVIDER=fake` 来自 `.env`，但 UI 保存的 `backend/data-prod/llm.json` 优先级更高（见 `settings.py`），重启后真实模型配置不丢。
