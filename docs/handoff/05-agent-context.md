@@ -26,12 +26,12 @@
 | Docker Desktop | **运行中**；4 个容器 healthy：`knowledge-agent-prod-{api,web,db}-1`、`personal-agent-db-1` |
 | 生产环境 | 三容器 healthy，仅 `127.0.0.1:8080` 暴露；**无认证，不得暴露公网** |
 | 测试 | **109 passed**（13.57s）；`ruff check .` All checks passed；`pnpm lint` 0 warning、`pnpm build` 通过 |
-| 真实模型 | **仍未接入**：`.env` 是 `LLM_PROVIDER=fake`、key 为空；`backend/data/llm.json` 也是 fake；生产 `data-prod/llm.json` 不存在 |
+| 真实模型 | ✅ **已接入并验收**（2026-12-15）：生产 `data-prod/llm.json` 配 `deepseek` / `deepseek-flash`，key 只写不读；详见 `docs/handoff/06-real-model-acceptance.md` |
 | Alembic head | `0de511119ced` |
 | API | 13 条路径 / 18 个操作（无认证） |
 | 前端 | React 19 + TS + Vite；视觉已重构（CSS 变量设计系统、深色模式、内联 SVG 图标），lint/build 为绿 |
 
-> 结论：功能主体（M0–M5）与 Git/CI 收尾均已完成；下一步是**把 DeepSeek 真实模型接上并验收**，再做认证和上线。
+> 结论：功能主体（M0–M5）、Git/CI 收尾、M6-0 真实模型验收均已完成；**当前第一步是 M6-1 认证**，之后才谈上线。
 
 ---
 
@@ -48,7 +48,7 @@
 | M5-2a | 前端配置 provider/model/key、`llm.json` | ✅ |
 | M5-2b | 同源生产部署（nginx + compose + 独立卷） | ✅ |
 | M5-3 | 生产备份 + Windows 计划任务（保留 7 份） | ✅ 已随 PR #34 合并 |
-| M6-0 | **接入 DeepSeek 真实模型并验收** | 🟡 适配层加固代码已随 #35 合并；**真实模型仍未配置、未验收** |
+| M6-0 | **接入 DeepSeek 真实模型并验收** | ✅ 已完成（2026-12-15），四项验收通过，见 `06-real-model-acceptance.md` |
 | M6-1 | 单用户认证（登录页 + cookie，保护所有 API） | ⬜ 未开始 |
 | M6-2 | 线上部署（香港 VPS + Caddy HTTPS + 域名） | ⬜ 未开始 |
 | M6-3 | 演示数据 + 作品集展示 | ⬜ 未开始 |
@@ -128,7 +128,7 @@ M6-0 代码改动明细（原 6 个文件，+78/-12）：
 ### 6.1 当前环境
 
 1. **Docker Desktop 运行中**（2026-12-14 15:00 实测）：4 个容器 healthy，开发库 5432 可用，`109 passed`；生产容器因 `unless-stopped` 自动恢复。
-2. **真实模型未配置**：provider 仍是 `fake`，key 为空；一次真实 API 都没调过。
+2. **真实模型已配置并验收**：生产 `data-prod/llm.json` 为 `deepseek` / `deepseek-flash`；`.env` 仍是 `fake`（不联网，供开发/CI 用），两者不冲突。
 3. **代理**：`127.0.0.1:7890` 实测握手失败（schannel SSL/TLS）；GitHub 直连与 `api.github.com` 可用，push/PR 正常。
 
 ### 6.2 Git / 流程
@@ -233,26 +233,17 @@ git diff --stat
 
 ## 8. 下一步（按顺序）
 
-### 第一步：M6-0 真实模型验收
+### 第一步：M6-0 真实模型验收 ✅ 已完成
 
-前置均已完成：Docker/开发库正常、109 passed、Git/CI 收尾干净、`main` 同步。现在只差接真实模型：
+2026-12-15 完成，完整证据见 `docs/handoff/06-real-model-acceptance.md`：
 
-1. 去 <https://platform.deepseek.com> 创建 API key（不要贴聊天/提交）；
-2. 打开生产 UI `http://127.0.0.1:8080` → 设置：
-   - provider `deepseek`
-   - model `deepseek-chat`
-   - base URL 留空
-   - 填 key → 保存 → 测试连接
-3. 真实验收：
-   - 导入一篇技术笔记，生成建议（真实中文标题/摘要/关键词）；
-   - 提问一个只有该笔记能回答的问题，检查 `grounded=true`、引用编号正确；
-   - 错误 key 返回明确错误，但手动 CRUD/检索仍可用；
-   - 记录耗时/成本；
-4. 写一条「真实模型验收记录」进 `docs/handoff/`。
+- 配置：生产 UI → `provider=deepseek` / `model=deepseek-flash` / base URL 留空，key 只写不读；`POST /api/settings/llm/test` → `{"ok":true,"provider":"deepseek"}`
+- 四项验收全通过：真实中文建议、RAG `grounded=true` 且引用正确、错误降级 503 但手动 CRUD/检索可用、耗时（suggestions 1.073 s / ask 1.001 s）与成本已记录
+- 已知约束：`answer_question` 把整个 question 当 ILIKE 子串检索，问句须是笔记里的连续短语，否则返回 `no_results`
 
-> 生产设置不会继承开发设置；DeepSeek key 要在生产 UI 单独配置（或服务器 `.env`）。
+> 旧模型名 `deepseek-chat` 已失效；2026-12 官方 API 名为 `deepseek-flash` / `deepseek-v4-pro`。生产 key 在 UI 单独配置，不继承开发环境。
 
-### 第二步：M6-1 认证（上线前硬门槛）
+### 第二步：M6-1 认证（上线前硬门槛，**当前进行**）
 
 单用户应用内登录：
 
@@ -307,6 +298,8 @@ git diff --stat
 | `docs/handoff/02-env-notes.md` | 本机环境差异 |
 | `docs/handoff/03-issue-log.md` | 问题全记录 |
 | `docs/handoff/04-backup-restore.md` | 备份/恢复/RPO/RTO |
+| `docs/handoff/05-agent-context.md` | 当前真实状态快照（本文） |
+| `docs/handoff/06-real-model-acceptance.md` | M6-0 真实模型四项验收证据 |
 | `README.md` | 快速开始、API 表、部署 |
 
 ---
@@ -316,6 +309,7 @@ git diff --stat
 - 2026-12-04：生产三容器 healthy；同源上传/提问/重启持久化通过；M5-3 生产 drill PASS（1/1/1，文件 1/1）；计划任务 `LastTaskResult=0`。
 - 2026-12-04：真实模型适配层改动完成，**109 tests passed**；但当时未配置 key。
 - 2026-12-14（上午）：Docker 未启动，测试 109 errors（连接拒绝）；LLM 配置仍为 fake；M6 改动未提交。
-- 2026-12-14（下午）：4 容器 healthy；**109 passed**、`ruff check .` 全绿、`pnpm lint`/`pnpm build` 通过；PR #34、#35 依次合并，#35 的 CI 三 job（Lint & Test / Docker build / Frontend lint & build）全 success；`git diff --check` 干净。
+- 2026-12-14（下午）：4 容器 healthy；**109 passed**、`ruff check .` 全绿、`pnpm lint`/`pnpm build` 通过；PR #34、#35、#36 依次合并，CI 三 job（Lint & Test / Docker build / Frontend lint & build）全 success；`git diff --check` 干净。
+- 2026-12-15：M6-0 真实模型四项验收全部通过（`deepseek-flash`）；发现 `deepseek-chat` 模型名已失效、`no_results` 的检索子串约束；详见 `06-real-model-acceptance.md`。
 
-> 环境已恢复，接手后直接从「§8 第一步 M6-0 真实模型验收」开始；不要再按上午的快照去启动 Docker 或补提交。
+> 接手后从「§8 第二步 M6-1 认证」开始；M6-0 已完成，不要再按旧快照重配模型或补提交。
