@@ -394,7 +394,7 @@ knowledge-agent/
 | `LLM_PROVIDER` | `fake`（默认，不联网）/ `deepseek` / `siliconflow` |
 | `LLM_API_KEY` | 真实 key；也可在界面「设置」里配置（优先于 `.env`） |
 | `LLM_BASE_URL` | 留空则用 provider 默认地址 |
-| `LLM_MODEL` | 必须显式填（如 `deepseek-chat`），不设默认值 |
+| `LLM_MODEL` | 必须显式填（如 `deepseek-flash`），不设默认值；模型名以平台当前文档为准，见 `docs/handoff/06-real-model-acceptance.md` |
 | `LLM_TIMEOUT_SECONDS` | 模型调用超时，默认 30 秒 |
 | `LLM_MAX_INPUT_CHARS` | 送给模型的正文上限，默认 8000 字符 |
 
