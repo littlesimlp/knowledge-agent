@@ -41,7 +41,7 @@ services:
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
       LLM_MAX_INPUT_CHARS: ${LLM_MAX_INPUT_CHARS:-8000}
       LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-1024}
-            # ---- 认证（M6-1）----
+      # ---- 认证（M6-1）----
       REQUIRE_AUTH: ${REQUIRE_AUTH:-true}
       AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:-}
       AUTH_SECRET: ${AUTH_SECRET:-}
@@ -53,7 +53,9 @@ services:
       db:
         condition: service_healthy
     # Migrate before serving; if migration fails the container exits
-    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    # 信任 web(nginx) 转发来的 X-Forwarded-Proto，使 secure cookie 在 HTTPS 下生效；
+    # api 只在 compose 内网可达、不映射宿主端口，故 forwarded_allow_ips='*' 可接受。
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips '*'"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
       interval: 10s

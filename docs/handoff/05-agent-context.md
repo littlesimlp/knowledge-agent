@@ -1,9 +1,9 @@
 # Knowledge Agent — 当前上下文交接（Agent Handoff）
 
-> 更新时间：2026-12-16 14:40（Asia/Shanghai）
+> 更新时间：2026-12-16 15:14（Asia/Shanghai）
 > 仓库：`D:\personal-agent`
 > 用途：给接手的 agent 快速恢复上下文。需求与验收以 `docs/01-srs.md` 为准，本文只记录“现在是什么状态”。
-> 状态基线：`main` = `origin/main` = `31a331f`（PR #36~#38 合并后）；当前工作分支 `feat/m6-1-auth`
+> 状态基线：`main` = `origin/main` = `25ed2df`（PR #39 合并后）；**项目已收口，暂停上线**
 
 ---
 
@@ -11,7 +11,7 @@
 
 把读过的技术资料变成**可检索、可追溯的个人知识库**：导入 PDF/Markdown/TXT → AI 生成整理建议 → 用户确认写入 → 关键词检索 → 带引用问答。
 
-当前额外目标：**准备一个线上面试可展示的版本**（单用户认证已完成；HTTPS 与公网部署未做）。
+当前额外目标：**准备一个线上面试可展示的版本**（单用户认证已完成；HTTPS 与公网部署未做，用户 2026-12-16 决定项目收口、暂不上线）。
 
 ---
 
@@ -19,19 +19,23 @@
 
 | 项 | 状态 |
 |---|---|
-| Git 分支 | `main` = `origin/main` = `31a331f`（PR #36~#38 合并）；工作分支 `feat/m6-1-auth` 承载 M6-1a~d，**待开 PR** |
-| 工作区 | 提交后干净；`.env`（含 `$$` 转义的凭据）与 `backend/data-prod/` 均被 gitignore |
-| PR | **#34 ~ #38 全部 merged**，CI 三个 job（Lint & Test / Docker build / Frontend lint & build）全绿 |
+| Git 分支 | `main` = `origin/main` = `25ed2df`（PR #39 squash 合并）；功能分支已清理，无在途分支 |
+| 工作区 | 收口提交后干净；`.env`（含 `$$` 转义的凭据）与 `backend/data-prod/` 均被 gitignore |
+| PR | **#34 ~ #39 全部 merged**，CI 三个 job（Lint & Test / Docker build / Frontend lint & build）全绿 |
 | Docker Desktop | **运行中**；开发 db + 生产 `knowledge-agent-prod-{api,web,db}-1` 均 healthy |
-| 生产环境 | 三容器 healthy，仅 `127.0.0.1:8080` 暴露；**单用户认证已启用**（`REQUIRE_AUTH=true` + scrypt hash + 签名 cookie）；仍缺 HTTPS，**不得暴露公网** |
-| 测试 | **134 passed**（16.84s）；`ruff check .` All checks passed；`pnpm lint` 0 warning、`pnpm build` 通过 |
+| 生产环境 | 三容器 healthy，仅 `127.0.0.1:8080` 暴露；**单用户认证已启用**（`REQUIRE_AUTH=true` + scrypt hash + 签名 cookie）；HTTPS 未做，**未上公网，项目已收口** |
+| 测试 | **136 passed**（18.39s）；`ruff check .`、`pnpm lint`、`pnpm build`、`nginx -t`、`compose config` 全绿 |
 | 真实模型 | ✅ **已接入并验收**（2026-12-15）：生产 `data-prod/llm.json` 配 `deepseek` / `deepseek-flash`，key 只写不读；详见 `docs/handoff/06-real-model-acceptance.md` |
 | Alembic head | `0de511119ced` |
 | API | 新增 `/api/auth/{login,logout,status}`；`/api/*` 受中间件保护，`/health` 与认证路由为白名单 |
 | 前端 | React 19 + TS + Vite；登录页 + 401 gating 已上线（bundle `index-Cam9gVk4.js`）；视觉设计系统、深色模式、内联 SVG 图标 |
 
-> 结论：功能主体（M0–M5）、Git/CI 收尾、M6-0、M6-1 均已完成；**下一步是 M6-1 的 PR 收口，然后 M6-2 HTTPS 上线**。
+> 结论：功能主体（M0–M5）、Git/CI 收尾、M6-0、M6-1 均已完成；PR **#39** 已 squash 合并（`25ed2df`）。
+> **用户 2026-12-16 15:14 决定项目到此收口**：不再推进 M6-2 上线与 M6-3 演示数据；
+> 交付形态是本机 `127.0.0.1:8080` 可运行的完整栈 + 可展示的 API 调用与关键词检索，未上公网。
+> 收口提交与 PR 见 §11；后续若重启，从 §8 第三步开始，但需重新确认用户是否仍要上线。
 > 认证的三个环境变量坑（PowerShell 空串删除变量、compose 吃 `$`、会话残留污染）见 `02-env-notes.md` §5 与 `03-issue-log.md` I 节。
+> V1 检索边界（用户 2026-12-16 确认）：只做 `title`/`content` 逐字子串 + 关键词过滤，长自然语言问句与语义检索**不在本项目范围**，见 D-030；演示提问用短关键词，不要在 M6-2 里顺手"修"它。
 
 ---
 
@@ -49,9 +53,9 @@
 | M5-2b | 同源生产部署（nginx + compose + 独立卷） | ✅ |
 | M5-3 | 生产备份 + Windows 计划任务（保留 7 份） | ✅ 已随 PR #34 合并 |
 | M6-0 | **接入 DeepSeek 真实模型并验收** | ✅ 已完成（2026-12-15），四项验收通过，见 `06-real-model-acceptance.md` |
-| M6-1 | 单用户认证（登录页 + cookie，保护所有 API） | ✅ 已完成（2026-12-16），端到端闭环通过，待 PR 合并 |
-| M6-2 | 线上部署（香港 VPS + Caddy HTTPS + 域名） | ⬜ 未开始 |
-| M6-3 | 演示数据 + 作品集展示 | ⬜ 未开始 |
+| M6-1 | 单用户认证（登录页 + cookie，保护所有 API） | ✅ 已完成（2026-12-16），PR #39 合并，端到端闭环通过 |
+| M6-2 | 线上部署（香港 VPS + Caddy HTTPS + 域名） | ⏸ **不做**（项目收口；转发头前置修复已完成并入收口 PR） |
+| M6-3 | 演示数据 + 作品集展示 | ⏸ **不做**（项目收口） |
 
 ---
 
@@ -102,8 +106,7 @@
 
 ## 5. PR #35 的改动明细（历史）
 
-> 当前 main 已到 `31a331f`（#36 文档同步、#37 M6-0 验收记录、#38 `LLM_MAX_OUTPUT_TOKENS` 注入）；
-> M6-1 的改动在 `feat/m6-1-auth` 分支、尚未开 PR，见 §8 第二步与 D-029。
+> 当前 main 已到 `25ed2df`（PR #39 合并 M6-1 认证）；本节为 PR #35 时代的历史明细，仅供追溯。
 
 分支 `feat/deepseek-real` rebase 到 `6c07c73`（#34 合并后的 main）后，经 PR **#35** squash 合并为 `1c86c83`。合并前共 3 个 commit：
 
@@ -130,15 +133,15 @@ M6-0 代码改动明细（原 6 个文件，+78/-12）：
 
 ### 6.1 当前环境
 
-1. **Docker Desktop 运行中**（2026-12-16 实测）：开发 db + 生产三容器 healthy，`134 passed`；生产容器因 `unless-stopped` 自动恢复。
+1. **Docker Desktop 运行中**（2026-12-16 实测）：开发 db + 生产三容器 healthy，`136 passed`；生产容器因 `unless-stopped` 自动恢复。
 2. **真实模型已配置并验收**：生产 `data-prod/llm.json` 为 `deepseek` / `deepseek-flash`；`.env` 里 `LLM_PROVIDER` 仍是 `fake`（不联网，供开发/CI 用），两者不冲突。
 3. **代理**：全局 GitHub 代理 `127.0.0.1:7890` 已失效，push/pull 会失败；用 `git -c "http.proxy=" -c "https.proxy=" ...` 临时绕过，**不要改全局配置**。`api.github.com` 直连可用。
 4. **本机 `.env` 存有生产认证凭据**（`REQUIRE_AUTH=true` + `$$` 转义的 hash + secret）：跑测试前设 `$env:REQUIRE_AUTH="false"`；跑生产 compose 命令前 `Remove-Item Env:REQUIRE_AUTH`。详见 `02-env-notes.md` §5。
 
 ### 6.2 Git / 流程
 
-5. **PR #34 ~ #38 全部合并**，main 到 `31a331f`；当前分支 `feat/m6-1-auth` 承载 M6-1a~d（4 个 commit）、**待开 PR**；squash merge 后已合并分支的 `-d` 可能误判未合并，用 `-D` 清理。
-6. **阶段 0 收尾已完成**：`git diff --check` 干净、134 passed、ruff 全绿、CI 三 job 全绿、main 同步。
+5. **PR #34 ~ #39 全部合并**，main 到 `25ed2df`；功能分支已清理、无在途分支。squash merge 后已合并分支的 `-d` 可能误判未合并，用 `-D` 清理（已执行）。
+6. **阶段 0 收尾已完成**：`git diff --check` 干净、136 passed、ruff 全绿、`nginx -t` 与 `compose config` 通过、CI 三 job 全绿、main 同步。
 7. **uv.lock 曾被镜像源污染**：`UV_DEFAULT_INDEX` 设成清华源时，`uv lock` / `uv run` 可能把 lock 里 URL 全改写。
    - 锁文件只用官方源；
    - 日常用 `uv run --frozen`；
@@ -146,8 +149,9 @@ M6-0 代码改动明细（原 6 个文件，+78/-12）：
 
 ### 6.3 上线前必须解决
 
-8. **HTTPS 未做**（认证已完成）：单用户登录已保护 `/api/*`，但 cookie 的 `secure` 由 `request.url.scheme == "https"` 决定，
-   且 uvicorn `forwarded_allow_ips` 默认只信 `127.0.0.1`；M6-2 需配 Caddy 并让 api 信任 `X-Forwarded-Proto`。
+8. **HTTPS 未做**（认证已完成）：单用户登录已保护 `/api/*`。转发头链路的两处隐患已在 M6-2 前置修复中处理
+   （`nginx.conf` 用 `map` 透传 `X-Forwarded-Proto`、compose 给 uvicorn 加 `--forwarded-allow-ips`），
+   并加了 secure cookie 回归测试；但 **Caddy / 域名 / VPS 都还没配**，`secure` 仍未真正开启。
    **在 HTTPS 完成前仍不得把 8080 或任何 API 暴露公网**。
 9. **线上部署未做**：域名已有，云服务器未买；大陆区域要 ICP 备案，推荐香港/新加坡免备案。
 10. **演示数据**：不能把个人真实笔记放公网；上线前要 seed 一套演示数据。
@@ -193,7 +197,7 @@ uv run --frozen python -m pytest -q
 uv run --frozen ruff check .
 ```
 
-期望：**134 passed**、ruff 全绿。2026-12-16 实测：134 passed in 16.84s、All checks passed。
+期望：**136 passed**、ruff 全绿。2026-12-16 实测：136 passed in 18.39s、All checks passed（含 2 条 secure cookie 回归测试）。
 
 > 测试库是 `knowledge_test`；不要指向生产库。
 > **本机 `.env` 存有生产认证凭据**，跑测试前必须设 `$env:REQUIRE_AUTH="false"`（非空值，PowerShell 能正常设置），
@@ -253,7 +257,7 @@ git diff --stat
 
 > 旧模型名 `deepseek-chat` 已失效；2026-12 官方 API 名为 `deepseek-flash` / `deepseek-v4-pro`。生产 key 在 UI 单独配置，不继承开发环境。
 
-### 第二步：M6-1 认证 ✅ 已完成（2026-12-16，待 PR 合并）
+### 第二步：M6-1 认证 ✅ 已完成（2026-12-16，PR #39 已合并）
 
 实现与早期计划的差异：`APP_ENV` / `AUTH_USERNAME` / `AUTH_COOKIE_SECURE` / `/api/auth/me` **均未采用**，见 D-029。
 
@@ -263,13 +267,16 @@ git diff --stat
 - 模块级 `validate_auth_config()` fail-fast：`REQUIRE_AUTH=true` 缺凭据即抛 `RuntimeError` 拒绝启动
 - 前端启动查 `/api/auth/status` 做 gating；401 统一跳登录（`ensureOk` 排除 `/api/auth/`，避免"密码错误"被误判成会话失效）
 - `.env` 里 hash 的 `$` 必须写 `$$`；本机跑测试设 `$env:REQUIRE_AUTH="false"`，生产 compose 命令前清会话变量（见 `02-env-notes.md` §5）
-- 测试：**134 passed**（新增 `test_auth_config.py` 6 例；`test_auth_routes.py` 8 例）、ruff 全绿
+- 测试：**136 passed**（`test_auth_config.py` 6 例；`test_auth_routes.py` 10 例，含 2 条 secure cookie 回归）、ruff 全绿
 - 生产端到端闭环通过：错误密码 → 正确密码 → F5 保持登录 → CRUD → 退出 → 退出后刷新；
   `/api/auth/status` = `auth_enabled: true`，未登录 `/api/entries` = 401
 
-> 收口动作：提交 M6-1d 与文档同步 → push `feat/m6-1-auth` → 开 PR → 核对 CI 三 job 全绿 → 合并。
+> 收口动作（**已完成 2026-12-16**）：提交 M6-1d（`a8086ef`）与文档同步（`7022e63`）→ push `feat/m6-1-auth` → 开 PR **#39** → CI 三 job 全绿 → squash 合并为 `25ed2df`（5 commits / 23 files / +822 −59）；已同步本地 main 并删除合并分支。
 
-### 第三步：M6-2 线上部署
+### 第三步：M6-2 线上部署（**未执行，项目收口时暂停**）
+
+> 用户 2026-12-16 决定项目到此为止，以下方案**仅作后续重启时的参考**，不要擅自执行。
+> 其中"转发头链路"两项已在收口 PR 中提前修好（nginx 透传 + uvicorn `--forwarded-allow-ips`）。
 
 推荐：
 
@@ -278,9 +285,10 @@ git diff --stat
 - Caddy 自动 HTTPS，反代到生产 compose 的 web；
 - 防火墙只开 22（限制来源）、80、443；**不要把 8080 暴露公网**；
 - 服务器上单独 `.env`（hash 仍需 `$$` 转义）、`data-prod`、数据库卷；
-- 认证已完成，剩下的是 HTTPS：配好 `X-Forwarded-Proto` 与 uvicorn `forwarded_allow_ips`，让 `secure` cookie 生效。
+- 认证已完成；转发头链路（nginx 透传 + uvicorn `forwarded_allow_ips`）已作为 M6-2 前置修复完成，
+  剩下的是 Caddy 自动 HTTPS 与服务器本身；上线后用登录响应的 `Set-Cookie` 实测是否带 `Secure`。
 
-### 第四步：M6-3 演示数据
+### 第四步：M6-3 演示数据（**未执行，项目收口时暂停**）
 
 - 用 seed 脚本或 API 导入 6–10 条技术笔记（Docker、PostgreSQL、RAG、FastAPI 等）；
 - 不放个人真实笔记；
@@ -309,7 +317,7 @@ git diff --stat
 | `docs/01-srs.md` | 需求、验收标准、业务规则 |
 | `docs/02-design.md` | 技术设计、数据流、测试方案 |
 | `docs/handoff/00-project-state.md` | 项目状态、目录、坑、进度 |
-| `docs/handoff/01-decisions.md` | D-001 ~ D-029 决策（D-029 为认证方案） |
+| `docs/handoff/01-decisions.md` | D-001 ~ D-030 决策（D-029 认证方案、D-030 V1 检索边界） |
 | `docs/handoff/02-env-notes.md` | 本机环境差异；§5 为 M6-1 认证环境变量坑 |
 | `docs/handoff/03-issue-log.md` | 问题全记录 |
 | `docs/handoff/04-backup-restore.md` | 备份/恢复/RPO/RTO |
@@ -328,4 +336,6 @@ git diff --stat
 - 2026-12-15：M6-0 真实模型四项验收全部通过（`deepseek-flash`）；发现 `deepseek-chat` 模型名已失效、`no_results` 的检索子串约束；详见 `06-real-model-acceptance.md`。
 - 2026-12-16：M6-1 认证完成（M6-1a~d）。`134 passed`、ruff 全绿、`pnpm lint/build` 通过；生产 `build api` + `build web` 后三容器 healthy，`/api/auth/status` = `auth_enabled: true`、未登录 `/api/entries` = 401；浏览器 7 步闭环（错误密码 → 正确密码 → F5 保持登录 → CRUD → 退出 → 退出后刷新）全部通过。踩坑见 `02-env-notes.md` §5 与 `03-issue-log.md` I 节。
 
-> 接手后从「M6-1 的 PR 收口」开始，然后进 §8 第三步 M6-2；不要再按旧快照重配模型、重做认证或补提交。
+- 2026-12-16（收口）：转发头链路修复（nginx `map` 透传 `X-Forwarded-Proto`、compose 加 `--forwarded-allow-ips`）+ 2 条 secure cookie 回归测试；CI 等价 `nginx -t` 与真实 uvicorn 探针均通过；诊断「问知识库」检索现象并确认为 V1 边界（D-030 / J-2）；文档全量同步到 `25ed2df` / 136 passed。**用户决定项目到此收口**，收口提交见 `git log`。
+
+> **项目已收口，无待办里程碑。** 接手时先读 D-030（V1 检索边界）与 §8 第三步的"未执行"标注；除非用户重新要求上线，否则不要启动 M6-2/M6-3，也不要按旧快照重配模型、重做认证或补提交。

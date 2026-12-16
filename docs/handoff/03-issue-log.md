@@ -437,6 +437,31 @@ web 镜像还停在 12-15，M6-1c 的登录页在**未合并的功能分支**上
 
 ---
 
+## J. M6-2 前置准备（2026-12-16）
+
+### J-1 「上了 HTTPS，secure cookie 就自动生效」是错的
+
+- **现象**：静态核对部署链路时发现，D-029 原写「cookie 的 `secure` 由 `request.url.scheme == "https"` 决定，M6-2 上 HTTPS 后自动生效」。这个假设不成立，且失效时**毫无报错**：登录、刷新、CRUD 全部正常，只是 cookie 在 http 下也会被发送。
+- **链路**：`Caddy(https) → nginx(web 容器, 仅 listen 80) → uvicorn(api)`。Caddy 传 `X-Forwarded-Proto: https`，但 `nginx.conf` 原本是 `proxy_set_header X-Forwarded-Proto $scheme;`，`$scheme` 是 **nginx 自己监听的协议**（恒为 http），把上游头**覆盖**了。
+- **第二层**：uvicorn 0.54.0 默认 `forwarded_allow_ips` 只信 `127.0.0.1`，nginx 容器 IP 不在内，`ProxyHeadersMiddleware` 不采信任何转发头。所以哪怕 nginx 透传正确，`request.url.scheme` 仍是 http。
+- **修复**：`nginx.conf` 增加 `map $http_x_forwarded_proto $ka_forwarded_proto { https https; default $scheme; }`（`conf.d/*.conf` 被 include 进 `http {}`，`map` 合法），并把 `proxy_set_header` 改用该变量；`docker-compose.prod.yml` 的 api `command` 加 `--forwarded-allow-ips '*'`（compose 覆盖了 Dockerfile 的 CMD，必须改这里）。
+- **为什么 `*` 可接受**：api 不映射宿主端口，只在 compose 内网可达；nginx 会重写转发头，外部无法直连 api 注入。若将来 api 直接暴露，须收紧为内网网段。
+- **验证层次**：`nginx -t` 只验语法；uvicorn 的转发头行为需**起真实进程**用 `X-Forwarded-Proto: https` 探针请求，看登录响应 `Set-Cookie` 是否含 `Secure`；Python 侧 `secure=request.url.scheme == "https"` 由 2 个回归测试锁住。CI 的 `Docker build` job 会跑 `nginx -t`，有语法兜底。
+- **教训**：涉及「代理链 → 应用」的隐含语义（scheme / client IP），要逐层确认谁会**覆盖**头、谁**默认不信任**头；测试与 `config` 语法检查都覆盖不到运行时的转发头行为。
+
+### J-2 「问知识库」长问题与正文片段搜不到（确认为 V1 边界，不修）
+
+- 用户试用报两类现象，用生产库真实数据实测复现：`为什么学习经济学？请结合十大原理…` → 0 命中；
+  正文原文把换行改成空格后 → 0 命中；只在 `summary` 里的「供求与弹性」→ 0 命中；短词「经济学」→ 1 命中。
+- 根因三层：`ask.py:40` 把整句原样传入检索；`search.py:51` 用 `ILIKE '%q%'` 逐字连续子串且只查
+  `title`/`content`；`make_snippet()` 展示时压缩空白而检索用未归一化的原文。检索为空即 `no_results` 且不调模型。
+- **处置**：用户 2026-12-16 明确「先这样就可以，能展示 API 调用和简单检索，复杂方案下一个项目再考虑」，
+  记为 V1 能力边界而非待修 bug，见 D-030。演示时提问用 2–8 字短关键词。
+- **教训**：把「功能没做到」和「明确划定的版本边界」区分开，并写进决策记录，避免下一个接手的人
+  按"修 bug"的思路去动一个用户已接受的设计；同时给演示者留一句可复述的操作提示。
+
+---
+
 ## 附：本文件收录的问题中，最值得在面试里讲的三个
 
 1. **测试夹具不真实 vs 生产阈值**（D-3）
