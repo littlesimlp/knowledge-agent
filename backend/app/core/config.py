@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     # 单文件大小上限，默认 5 MB
     max_upload_bytes: int = 5 * 1024 * 1024
 
+    # ---- 认证（M6-1）----
+    # 单用户登录：明文密码绝不入库，只存 scrypt hash
+    auth_password_hash: str = ""
+    # cookie 签名密钥，M6-1b 才使用
+    auth_secret: str = ""
+
+    # 生产启动防线：REQUIRE_AUTH=true 时强制要求上面两项，缺一即拒绝启动
+    require_auth: bool = False
+
     # ---- LLM（M3）----
     # fake = 不联网，返回固定建议；适合本地开发和 CI
     llm_provider: str = "fake"

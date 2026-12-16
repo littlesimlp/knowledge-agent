@@ -1,5 +1,6 @@
 import type {
   AskResponse,
+  AuthStatus,
   EntryPatch,
   ImportResult,
   KnowledgeEntry,
@@ -16,10 +17,17 @@ import type {
  * 开发时由 Vite proxy 转发到后端；生产时前后端同源，代码不用改。
  */
 const BASE = "";
+/** 会话失效事件：由 App 监听并统一切到登录页。 */
+export const UNAUTHORIZED_EVENT = "ka:unauthorized";
 
 /** 统一的失败处理：后端把用户可读说明放在 detail 里，优先展示它。 */
-async function ensureOk(response: Response): Promise<void> {
+async function ensureOk(response: Response, path: string): Promise<void> {
   if (response.ok) return;
+
+  // 登录接口自身的 401 是「密码错误」，不是会话失效，不能触发跳转
+  if (response.status === 401 && !path.startsWith("/api/auth/")) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
 
   let detail = `请求失败（HTTP ${response.status}）`;
   try {
@@ -35,10 +43,11 @@ async function ensureOk(response: Response): Promise<void> {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     ...init,
   });
-  await ensureOk(response);
+  await ensureOk(response, path);
 
   if (response.status === 204) {
     return undefined as T;
@@ -47,6 +56,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  authStatus: () => request<AuthStatus>("/api/auth/status"),
+
+  login: (password: string) =>
+    request<AuthStatus>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+
+  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
+
   listEntries: () => request<KnowledgeEntry[]>("/api/entries"),
 
   getEntry: (id: string) => request<KnowledgeEntry>(`/api/entries/${id}`),
@@ -106,10 +125,11 @@ export const api = {
     }
 
     const response = await fetch(`${BASE}/api/imports/file`, {
+      credentials: "same-origin",
       method: "POST",
       body: form,
     });
-    await ensureOk(response);
+    await ensureOk(response, "/api/imports/file");
     return (await response.json()) as ImportResult;
   },
 };

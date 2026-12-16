@@ -121,3 +121,20 @@
 | 1 | `00-project-state.md` §11「如何快速验证」 | 补一句：**首次跑测试前需手动创建 `knowledge_test` 库**，否则新人会卡在这一步 |
 | 2 | `README.md` 前置要求 | 注明 Windows 用户如遇 BuildKit 报 DNS/token 错误，设置 `DOCKER_BUILDKIT=0` 可绕过 |
 | 3 | `README.md` 前置要求 | Windows + PowerShell 需 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`，否则 `npm` 不可用 |
+
+## 5. M6-1 认证配置的环境变量坑（2026-12-16 实测）
+
+优先级链贯穿全部三坑：**shell 环境变量 > `.env` 文件 > 代码默认值**（`config.py` 文档字符串已写明）；compose 插值同样是 shell > `.env`。
+
+| # | 现象 | 根因 | 做法 |
+|---|---|---|---|
+| 11 | 本机跑 `pytest` 一片 401 / `KeyError` | `.env` 存了生产凭据 → `settings.auth_password_hash`/`auth_secret` 非空 → 认证中间件启用，拦截所有 `/api/*` | 测试会话设 `$env:REQUIRE_AUTH="false"` 即可（M6-1d 后 `require_auth` 是总开关）；CI 无 `.env` 不受影响 |
+| 12 | PowerShell `$env:AUTH_PASSWORD_HASH=""` 设了却像没设 | PowerShell 5.1 把空串赋值**当作删除环境变量**（.NET `SetEnvironmentVariable(name,"")`），pydantic-settings 回落到 `.env` 的真实值；而 Bash `VAR= cmd` 是"存在且为空"，两者语义不同 | 不要在 PowerShell 里用空串做隔离；改用非空开关值，或在 Python 进程内 `os.environ[...] = ""` |
+| 13 | compose 警告 `The "kizU13..." variable is not set`，登录永远失败 | compose **对 `.env` 的值本身也做插值**：scrypt hash 里的 `$xxx` 被当变量替换成空串，容器拿到损坏 hash（86 → 61 字符） | `.env` 里 `AUTH_PASSWORD_HASH` 的每个 `$` 写成 `$$`；`docker compose config` 显示 `$$` 只是转义显示，要看运行时用 `docker compose ... run --rm --no-deps api env` |
+| 14 | `build api` + `up -d` 后 `auth_enabled: false` | 上一条验证命令设的 `$env:REQUIRE_AUTH="false"` 是**非空值，会在会话里残留**，compose 插值时压过 `.env` 的 `true` | 跑生产 compose 命令前先 `Remove-Item Env:REQUIRE_AUTH`；验证用 shell 与执行用 shell 的环境状态必须一致 |
+
+补充：
+
+- `.env` 写成 `$$` 后，本机 `uv run` 由 pydantic-settings/python-dotenv 读取，**不会**把 `$$` 还原成 `$`，所以本机 `settings.auth_password_hash` 是坏值；但本机用 `REQUIRE_AUTH=false` 关认证，不受影响。本机若要调登录，临时用单 `$` 值覆盖环境变量。
+- 只改环境变量（不换镜像）时用 `docker compose -f docker-compose.prod.yml up -d --no-deps --no-build api`，compose 会因配置变化替换容器，**不需要重新 build**。
+- 部署时镜像构建范围必须覆盖所有有改动的服务：只 `build api` 会让 web 停在旧镜像，现象是「后端 401 正确、前端却还显示旧 UI」，极具迷惑性（见 `03-issue-log.md` I 节）。

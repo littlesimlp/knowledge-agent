@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import "./App.css";
-import { api } from "./api";
+import { api, UNAUTHORIZED_EVENT } from "./api";
+import Login from "./Login";
 import {
   IconAlert,
   IconBook,
@@ -11,6 +12,7 @@ import {
   IconEmpty,
   IconFile,
   IconLayers,
+  IconLogout,
   IconLink,
   IconLogo,
   IconMoon,
@@ -25,6 +27,7 @@ import {
 } from "./icons";
 import type {
   AskResponse,
+  AuthStatus,
   KnowledgeEntry,
   KnowledgeSource,
   KnowledgeSourceDetail,
@@ -146,6 +149,9 @@ export default function App() {
       ? "dark"
       : "light";
   });
+  const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+
   const fileInput = useRef<HTMLInputElement>(null);
 
   async function refresh(preferredId?: string) {
@@ -159,12 +165,21 @@ export default function App() {
   }
 
   useEffect(() => {
+    api
+      .authStatus()
+      .then(setAuth)
+      // 老后端没有该路由时按「认证未启用」放行，不把页面卡死
+      .catch(() => setAuth({ authenticated: false, auth_enabled: false }));
+  }, []);
+
+  useEffect(() => {
+    if (auth === null || (auth.auth_enabled && !auth.authenticated)) return;
     refresh()
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-    // 只在首次挂载时拉一次
+    // 只在登录态变化时拉一次；登录成功后会自然重拉
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [auth]);
 
   // 切换条目时重新拉来源。依赖用 id 而不是对象：保存后 setSelected 会换对象，
   // 但来源没变，不该重复请求。
@@ -216,6 +231,35 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("ka-theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    function onUnauthorized() {
+      setAuth({ authenticated: false, auth_enabled: true });
+      setError(null);
+      setNotice(null);
+      setSettingsOpen(false);
+      setViewingSource(null);
+    }
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
+
+  async function handleLogout() {
+    setLogoutBusy(true);
+    try {
+      await api.logout();
+    } catch {
+      // 请求失败也回到登录页，避免停留在可能已失效的会话
+    }
+    // 清空内存中的知识内容，登出后界面不残留数据
+    setEntries([]);
+    setSelected(null);
+    setAnswer(null);
+    setDraft(null);
+    setSources([]);
+    setAuth({ authenticated: false, auth_enabled: true });
+    setLogoutBusy(false);
+  }
 
   async function openEntry(id: string) {
     setError(null);
@@ -468,6 +512,7 @@ export default function App() {
   const filteredEntries = entries.filter((entry) => {
     const q = filterQuery.trim().toLowerCase();
     if (!q) return true;
+
     return [
       entry.title,
       entry.summary ?? "",
@@ -476,6 +521,14 @@ export default function App() {
       entry.content,
     ].some((field) => field.toLowerCase().includes(q));
   });
+
+  if (auth === null) {
+    return <div className="login-loading">正在检查登录状态……</div>;
+  }
+
+  if (auth.auth_enabled && !auth.authenticated) {
+    return <Login onSuccess={setAuth} />;
+  }
 
   return (
     <div className="app">
@@ -606,6 +659,16 @@ export default function App() {
             >
               <IconSettings size={15} /> 设置
             </button>
+            {auth.auth_enabled && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => void handleLogout()}
+                disabled={logoutBusy}
+              >
+                <IconLogout size={15} /> 退出
+              </button>
+            )}
           </div>
         </header>
 

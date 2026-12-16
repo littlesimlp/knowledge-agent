@@ -474,3 +474,37 @@
   - 多了一套 compose 和 Dockerfile。
 - **何时重评**：需要 HTTPS、域名或局域网访问时——届时必须先加认证与 TLS。
 - **状态**：**已决定（2026-12-03）**
+
+## D-029 单用户认证：零依赖 scrypt + 无状态签名 cookie + 启动 fail-fast
+
+- **背景**：上线前硬门槛（D-008 / D-028 都要求先认证再谈 HTTPS 与公网）。
+  这是单用户个人知识库，引入用户表、会话表、OAuth/JWT 依赖库都是过度设计。
+- **决策**：
+  1. 口令哈希用标准库 `hashlib.scrypt` + `hmac.compare_digest` 常量时间校验，
+     格式 `scrypt$<n>$<r>$<p>$<salt_b64>$<digest_b64>`（参数写进字符串，将来调参后旧 hash 仍可校验）；
+     校验时拒绝异常参数，限制 `128*n*r*p <= 64MB` 防止恶意 hash 触发超大内存分配。
+  2. 无状态会话：`token = <expiry_unix>.<hmac_sha256(secret, expiry)>`，
+     httpOnly + SameSite=Lax + 7 天 TTL 的 cookie，**不建会话表**；
+     轮换 `AUTH_SECRET` 即让所有旧 cookie 失效，登出只是删 cookie。
+  3. `REQUIRE_AUTH` 是**总开关**：默认 `False`（开发/CI 无凭据也能起）；
+     `true` 时 `main.py` 模块级 `validate_auth_config()` 做启动 fail-fast，
+     缺 `AUTH_PASSWORD_HASH` / `AUTH_SECRET` 即抛 `RuntimeError`；
+     中间件与 `/api/auth/*` 的启用判断都同时要求 `require_auth` 与凭据齐全。
+  4. 中间件只保护 `/api/`，白名单 `/health` 与 `/api/auth/{login,logout,status}`。
+  5. cookie 的 `secure` 由 `request.url.scheme == "https"` 决定，M6-2 上 HTTPS 后自动生效。
+  6. 前端启动查 `/api/auth/status` 做登录态 gating；401 统一跳登录页，
+     但 `ensureOk` **排除 `/api/auth/`**，否则"密码错误"会被误判成会话失效。
+- **理由**：
+  - 单用户场景不需要用户表、权限模型、会话存储；全部依赖都在标准库；
+  - scrypt 内存硬，抗 GPU 暴力破解；hash 自带参数便于未来平滑升级；
+  - 无状态 cookie 免维护服务端状态，重启不丢登录；
+  - 默认关闭保证 128 个既有测试与 CI 零回归；fail-fast 避免"以为开了认证其实没开"；
+  - 密钥只写不读（沿用 D-027 思路），明文密码绝不落库、不写日志。
+- **代价**：
+  - 无法单独撤销某个会话，只能整体轮换 `AUTH_SECRET`；
+  - 忘记密码无法找回（scrypt 不可逆），只能在本地重新生成 hash；
+  - 运维上有若干坑：`$$` 转义、会话环境变量残留、跨 shell 空串语义差异（见 `02-env-notes.md` §5、I 节）；
+  - M6-2 需处理 uvicorn `forwarded_allow_ips`（默认只信 127.0.0.1），
+    否则 nginx/Caddy 传的 `X-Forwarded-Proto` 不被信任，`secure` 不会开启。
+- **何时重评**：需要多用户、权限分级、密码找回、登录审计或会话级撤销时。
+- **状态**：**已决定并完成（2026-12-16，M6-1）**；134 passed、ruff 全绿，生产端到端闭环验收通过。

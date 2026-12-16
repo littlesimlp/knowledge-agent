@@ -90,3 +90,8 @@ export interface LLMTestResult {
   ok: boolean;
   provider: string;
 }
+
+export interface AuthStatus {
+  authenticated: boolean;
+  auth_enabled: boolean;
+}
