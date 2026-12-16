@@ -1,11 +1,12 @@
 """认证接口与中间件测试：用 monkeypatch 临时启用认证。"""
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 
 from app.core.auth import hash_password
 from app.core.config import settings
 from app.core.session import COOKIE_NAME, issue_token
+from app.main import app
 
 _PASSWORD = "test-password-123"
 _SECRET = "test-secret-456"
@@ -62,3 +63,18 @@ async def test_status_is_public(client: AsyncClient, auth_enabled) -> None:
     response = await client.get("/api/auth/status")
     assert response.status_code == 200
     assert response.json() == {"authenticated": False, "auth_enabled": True}
+
+
+async def test_login_cookie_secure_when_https(client: AsyncClient, auth_enabled) -> None:
+    """转发头链路的回归测试：scheme=https 时登录 cookie 必须带 Secure。"""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as c:
+        response = await c.post("/api/auth/login", json={"password": _PASSWORD})
+    assert response.status_code == 200
+    assert "Secure" in response.headers["set-cookie"]
+
+
+async def test_login_cookie_not_secure_when_http(client: AsyncClient, auth_enabled) -> None:
+    """本地 http 直连时不能带 Secure，否则浏览器不会保存 cookie。"""
+    response = await client.post("/api/auth/login", json={"password": _PASSWORD})
+    assert response.status_code == 200
+    assert "Secure" not in response.headers["set-cookie"]
