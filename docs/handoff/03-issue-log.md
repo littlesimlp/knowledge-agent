@@ -397,6 +397,46 @@
 
 ---
 
+## I. M6-1 认证阶段（2026-12-16）
+
+### I-1 追加配置文件前先看末尾有没有换行
+
+原 `.env` 末尾无换行，追加的三行首行粘成 `LLM_MAX_INPUT_CHARS=8000REQUIRE_AUTH=true`。
+`llm_max_input_chars: int` 解析失败 → `Settings()` 构造崩 → 本机任何 `uv run` 起不来，
+生产 compose 也会把脏值注入 api 导致启动失败。`.env` 被 gitignore，**没有 diff 能兜底**，
+只能靠显式的结构校验（键数、值类型、BOM、换行符）发现。
+
+### I-2 配置字段必须写在 `Settings` 类体内
+
+`require_auth: bool = False` 被写到文件末尾（类外）只是个模块变量注解，
+pydantic-settings 不会把它当配置项；`settings` 又是 `lru_cache` 单例，
+于是 `settings.require_auth` 抛 `AttributeError`，pytest 在加载 conftest 时就崩。
+
+### I-3 跨 shell 验证会误判
+
+PowerShell 5.1 `$env:X=""` 是**删除**变量，Bash `VAR= cmd` 是"存在且为空"。
+用 Bash 验证"会话前缀关闭认证"一直全绿，用户在 PowerShell 跑却一片 401。
+根因都是「环境变量 > `.env` > 默认值」这条优先级链，但两个 shell 对空串的处理相反。
+
+### I-4 compose 会吃掉密钥里的 `$`
+
+见 `02-env-notes.md` §5 问题 13。含 `$` 的密钥经 compose 传递必须写成 `$$`；
+`docker compose config` 里的 `$$` 只是转义显示，判断实际值要看运行时 `env`。
+
+### I-5 会话残留变量污染生产部署
+
+见 `02-env-notes.md` §5 问题 14。调试用的 `$env:REQUIRE_AUTH="false"` 非空、会残留，
+跑 `docker compose up -d` 时被当成生产配置注入。生产命令前清会话变量。
+
+### I-6 只 build 后端 → 前后端版本错配
+
+后端认证已启用（401 正确），浏览器却仍显示旧主页面、没有登录页：
+web 镜像还停在 12-15，M6-1c 的登录页在**未合并的功能分支**上，没跟着重建。
+修法 `build web` + `up -d --no-deps --no-build web`；`up --build web` 会连带 rebuild api。
+与 C-5「容器镜像是代码的快照」同源，这次是**多个服务之间的快照不同步**。
+
+---
+
 ## 附：本文件收录的问题中，最值得在面试里讲的三个
 
 1. **测试夹具不真实 vs 生产阈值**（D-3）

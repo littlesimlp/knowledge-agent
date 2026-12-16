@@ -11,8 +11,8 @@
 - 绝不提交 `.env`、API key、`backend/data/`、`backend/data-prod/`、`backups/`。
 - 绝不对生产执行 `docker compose -f docker-compose.prod.yml down -v`
   （会删生产卷 `knowledge-agent-prod_pgdata`）。
-- 当前没有认证；**不要把 8080 或任何 API 暴露到公网**。上线前必须先做单用户登录 + HTTPS。
+- 单用户登录已完成（M6-1：scrypt hash + HMAC 签名 cookie，`REQUIRE_AUTH=true` 时生效）；**仍缺 HTTPS，不要把 8080 或任何 API 暴露到公网**（M6-2 处理 Caddy + `secure` cookie）。
 - 测试需要开发 Postgres：先 `docker compose up -d db`，再 `uv run --frozen python -m pytest -q`。
-- 当前分支 `feat/deepseek-real` 有未提交的真实模型改动，**不要混进 PR #34（M5-3 备份）**。
+- 当前工作分支 `feat/m6-1-auth` 承载 M6-1 认证特性（M6-1a~d），**开 PR 前确认 `git status` 干净**；`.env` 里的 `$$` 转义与会话环境变量残留见 `docs/handoff/02-env-notes.md` §5。
 - 用 `uv run --frozen`，避免国内镜像变量改写 `uv.lock`。
 - 用户使用中文；涉及删数据/停生产/改环境的操作，先说明再执行。
