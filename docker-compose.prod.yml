@@ -41,6 +41,11 @@ services:
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-30}
       LLM_MAX_INPUT_CHARS: ${LLM_MAX_INPUT_CHARS:-8000}
       LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-1024}
+            # ---- 认证（M6-1）----
+      REQUIRE_AUTH: ${REQUIRE_AUTH:-true}
+      AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:-}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+
     volumes:
       # Separate from dev: production uploads and llm.json must not mix with ./backend/data
       - ./backend/data-prod:/app/data

@@ -5,8 +5,11 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.routes import ask, auth, entries, imports, search, sources, suggestions
 from app.api.routes.settings import router as settings_router
+from app.core.auth import validate_auth_config
 from app.core.config import settings
 from app.core.session import COOKIE_NAME, verify_token
+
+validate_auth_config(settings.require_auth, settings.auth_password_hash, settings.auth_secret)
 
 app = FastAPI(title="Knowledge Agent API", version="0.1.0")
 
@@ -28,7 +31,7 @@ _AUTH_PUBLIC_PATHS = frozenset(
 async def auth_guard(request: Request, call_next):
     """认证默认关闭；启用后保护除白名单外的所有 /api 路径。"""
     path = request.url.path
-    enabled = bool(settings.auth_password_hash and settings.auth_secret)
+    enabled = settings.require_auth and bool(settings.auth_password_hash and settings.auth_secret)
     if not enabled or path in _AUTH_PUBLIC_PATHS or not path.startswith("/api/"):
         return await call_next(request)
     if verify_token(request.cookies.get(COOKIE_NAME), settings.auth_secret):

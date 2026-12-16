@@ -68,3 +68,18 @@ def verify_password(password: str, encoded: str) -> bool:
     except (ValueError, MemoryError, OverflowError):
         return False
     return hmac.compare_digest(actual, expected)
+
+def validate_auth_config(require_auth: bool, password_hash: str, secret: str) -> None:
+    """启动时校验认证配置；REQUIRE_AUTH=true 但凭据不全则直接拒绝启动。"""
+    if not require_auth:
+        return
+    missing = [
+        name
+        for name, value in (
+            ("AUTH_PASSWORD_HASH", password_hash),
+            ("AUTH_SECRET", secret),
+        )
+        if not value
+    ]
+    if missing:
+        raise RuntimeError(f"REQUIRE_AUTH=true 但缺少配置：{', '.join(missing)}")

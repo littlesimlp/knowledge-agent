@@ -14,6 +14,7 @@ _HASH = hash_password(_PASSWORD)
 
 @pytest.fixture
 def auth_enabled(monkeypatch):
+    monkeypatch.setattr(settings, "require_auth", True)
     monkeypatch.setattr(settings, "auth_password_hash", _HASH)
     monkeypatch.setattr(settings, "auth_secret", _SECRET)
 

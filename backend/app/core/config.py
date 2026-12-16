@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # cookie 签名密钥，M6-1b 才使用
     auth_secret: str = ""
 
+    # 生产启动防线：REQUIRE_AUTH=true 时强制要求上面两项，缺一即拒绝启动
+    require_auth: bool = False
+
     # ---- LLM（M3）----
     # fake = 不联网，返回固定建议；适合本地开发和 CI
     llm_provider: str = "fake"

@@ -1,6 +1,6 @@
 """单用户认证：登录 / 登出 / 状态。
 
-未配置 AUTH_PASSWORD_HASH + AUTH_SECRET 时认证关闭（开发/CI 默认行为），
+REQUIRE_AUTH 是总开关：关闭时认证不启用（开发/CI 默认行为），
 由 main.py 的中间件统一放行；生产由 M6-1d 的启动检查强制要求配置。
 """
 
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _auth_enabled() -> bool:
-    return bool(settings.auth_password_hash and settings.auth_secret)
+    return settings.require_auth and bool(settings.auth_password_hash and settings.auth_secret)
 
 
 @router.get("/status", response_model=AuthStatus, summary="查询登录状态")
