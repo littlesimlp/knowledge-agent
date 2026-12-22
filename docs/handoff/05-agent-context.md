@@ -1,9 +1,9 @@
 # Knowledge Agent — 当前上下文交接（Agent Handoff）
 
-> 更新时间：2026-12-16 15:14（Asia/Shanghai）
+> 更新时间：2026-12-22 11:30（Asia/Shanghai）
 > 仓库：`D:\personal-agent`
 > 用途：给接手的 agent 快速恢复上下文。需求与验收以 `docs/01-srs.md` 为准，本文只记录“现在是什么状态”。
-> 状态基线：`main` = `origin/main` = `25ed2df`（PR #39 合并后）；**项目已收口，暂停上线**
+> 状态基线：功能基线 `36b2208`（PR #40 合并后）；**项目已收口，暂停上线**
 
 ---
 
@@ -19,9 +19,9 @@
 
 | 项 | 状态 |
 |---|---|
-| Git 分支 | `main` = `origin/main` = `25ed2df`（PR #39 squash 合并）；功能分支已清理，无在途分支 |
+| Git 分支 | 功能基线 `main` = `origin/main` = `36b2208`（PR #40 squash 合并）；功能分支已清理，无在途分支 |
 | 工作区 | 收口提交后干净；`.env`（含 `$$` 转义的凭据）与 `backend/data-prod/` 均被 gitignore |
-| PR | **#34 ~ #39 全部 merged**，CI 三个 job（Lint & Test / Docker build / Frontend lint & build）全绿 |
+| PR | **#34 ~ #40 全部 merged**，CI 三个 job（Lint & Test / Docker build / Frontend lint & build）全绿 |
 | Docker Desktop | **运行中**；开发 db + 生产 `knowledge-agent-prod-{api,web,db}-1` 均 healthy |
 | 生产环境 | 三容器 healthy，仅 `127.0.0.1:8080` 暴露；**单用户认证已启用**（`REQUIRE_AUTH=true` + scrypt hash + 签名 cookie）；HTTPS 未做，**未上公网，项目已收口** |
 | 测试 | **136 passed**（18.39s）；`ruff check .`、`pnpm lint`、`pnpm build`、`nginx -t`、`compose config` 全绿 |
@@ -30,7 +30,7 @@
 | API | 新增 `/api/auth/{login,logout,status}`；`/api/*` 受中间件保护，`/health` 与认证路由为白名单 |
 | 前端 | React 19 + TS + Vite；登录页 + 401 gating 已上线（bundle `index-Cam9gVk4.js`）；视觉设计系统、深色模式、内联 SVG 图标 |
 
-> 结论：功能主体（M0–M5）、Git/CI 收尾、M6-0、M6-1 均已完成；PR **#39** 已 squash 合并（`25ed2df`）。
+> 结论：功能主体（M0–M5）、Git/CI 收尾、M6-0、M6-1 均已完成；PR **#39**（M6-1）与 **#40**（secure cookie 转发头修复）均已 squash 合并，功能基线 `36b2208`。
 > **用户 2026-12-16 15:14 决定项目到此收口**：不再推进 M6-2 上线与 M6-3 演示数据；
 > 交付形态是本机 `127.0.0.1:8080` 可运行的完整栈 + 可展示的 API 调用与关键词检索，未上公网。
 > 收口提交与 PR 见 §11；后续若重启，从 §8 第三步开始，但需重新确认用户是否仍要上线。
@@ -106,7 +106,7 @@
 
 ## 5. PR #35 的改动明细（历史）
 
-> 当前 main 已到 `25ed2df`（PR #39 合并 M6-1 认证）；本节为 PR #35 时代的历史明细，仅供追溯。
+> 当前 main 已到 `36b2208`（PR #39 合并 M6-1 认证，PR #40 补齐 secure cookie 转发头）；本节为 PR #35 时代的历史明细，仅供追溯。
 
 分支 `feat/deepseek-real` rebase 到 `6c07c73`（#34 合并后的 main）后，经 PR **#35** squash 合并为 `1c86c83`。合并前共 3 个 commit：
 
@@ -140,7 +140,7 @@ M6-0 代码改动明细（原 6 个文件，+78/-12）：
 
 ### 6.2 Git / 流程
 
-5. **PR #34 ~ #39 全部合并**，main 到 `25ed2df`；功能分支已清理、无在途分支。squash merge 后已合并分支的 `-d` 可能误判未合并，用 `-D` 清理（已执行）。
+5. **PR #34 ~ #40 全部合并**，main 到 `36b2208`；功能分支已清理、无在途分支。squash merge 后已合并分支的 `-d` 可能误判未合并，用 `-D` 清理（已执行）。
 6. **阶段 0 收尾已完成**：`git diff --check` 干净、136 passed、ruff 全绿、`nginx -t` 与 `compose config` 通过、CI 三 job 全绿、main 同步。
 7. **uv.lock 曾被镜像源污染**：`UV_DEFAULT_INDEX` 设成清华源时，`uv lock` / `uv run` 可能把 lock 里 URL 全改写。
    - 锁文件只用官方源；
@@ -157,7 +157,8 @@ M6-0 代码改动明细（原 6 个文件，+78/-12）：
 10. **演示数据**：不能把个人真实笔记放公网；上线前要 seed 一套演示数据。
 11. **备份**：生产已纳入 `drill.py`，但备份与数据同盘，**不防整机/磁盘损坏**；异地副本暂缓（用户确认接受）。
 12. **计划任务**：`KnowledgeAgentProdBackup` 依赖 Docker Desktop 运行，默认只在用户登录时跑；
-    曾因 `DisallowStartIfOnBatteries=True` 返回 `0x800710E0`，修复命令已给，需确认是否已应用。
+    `DisallowStartIfOnBatteries` / `StopIfGoingOnBatteries` 已改为 `false`、`StartWhenAvailable=true`（2026-12-22），
+    `LastTaskResult=0`；新备份 `backups/prod/20261222-110258` 为 2/2/2、文件 2/2 SHA256 全等。
 
 ### 6.4 数据隔离
 
@@ -337,5 +338,6 @@ git diff --stat
 - 2026-12-16：M6-1 认证完成（M6-1a~d）。`134 passed`、ruff 全绿、`pnpm lint/build` 通过；生产 `build api` + `build web` 后三容器 healthy，`/api/auth/status` = `auth_enabled: true`、未登录 `/api/entries` = 401；浏览器 7 步闭环（错误密码 → 正确密码 → F5 保持登录 → CRUD → 退出 → 退出后刷新）全部通过。踩坑见 `02-env-notes.md` §5 与 `03-issue-log.md` I 节。
 
 - 2026-12-16（收口）：转发头链路修复（nginx `map` 透传 `X-Forwarded-Proto`、compose 加 `--forwarded-allow-ips`）+ 2 条 secure cookie 回归测试；CI 等价 `nginx -t` 与真实 uvicorn 探针均通过；诊断「问知识库」检索现象并确认为 V1 边界（D-030 / J-2）；文档全量同步到 `25ed2df` / 136 passed。**用户决定项目到此收口**，收口提交见 `git log`。
+- 2026-12-22：PR #40 已合并为 `36b2208`；本地 main 同步、旧分支已删；修复备份任务电池条件后 `LastTaskResult=0`，新备份 `backups/prod/20261222-110258` 校验 `2,2,2`、文件 2/2 SHA256 全等、PASS；`REQUIRE_AUTH=false` 下 **136 passed**、ruff 全绿。工作区随后仅剩本次文档同步改动。
 
 > **项目已收口，无待办里程碑。** 接手时先读 D-030（V1 检索边界）与 §8 第三步的"未执行"标注；除非用户重新要求上线，否则不要启动 M6-2/M6-3，也不要按旧快照重配模型、重做认证或补提交。
