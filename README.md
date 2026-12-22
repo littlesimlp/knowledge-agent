@@ -206,10 +206,12 @@ docker compose exec -T db psql -U knowledge -d knowledge -c "create database kno
 ```bash
 cd backend
 uv run python -m pytest -q
-# 107 passed
+# 136 passed
 ```
 
 测试用 `httpx.AsyncClient` + `ASGITransport` 在进程内直连 ASGI 应用，**不启动真实服务、不占端口**。
+
+> 本机 `.env` 启用了 `REQUIRE_AUTH` 时，先在 `backend/` 下执行 `$env:REQUIRE_AUTH="false"` 再跑测试；否则原有接口测试会返回 401。不要用空串清 `.env` 里的认证变量，见 `docs/handoff/02-env-notes.md` §5。
 
 ## API 接口
 
@@ -380,7 +382,7 @@ knowledge-agent/
     │   ├── services/             # 业务服务（导入、删除、落盘、检索、问答、配置、llm/ 适配层）
     │   └── api/routes/           # ask / entries / imports / search / settings / suggestions / sources
     ├── data/                     # 上传文件落盘（已 gitignore）
-    └── tests/                    # 107 个 pytest（独立测试库 + 事务回滚）
+    └── tests/                    # 136 个 pytest（独立测试库 + 事务回滚）
 ```
 
 ## 环境变量

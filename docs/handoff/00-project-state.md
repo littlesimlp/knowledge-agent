@@ -5,9 +5,9 @@
 >
 > **维护规则**：每完成一个里程碑更新一次。只写结论和现状，不写过程流水账。
 
-- 最后更新：2026-11-06
-- 当前里程碑：**M5 全部完成**（备份演练、运行时配置、同源部署、生产计划任务）
-- 配套文档：`01-decisions.md`（28 条决策）、`02-env-notes.md`（环境差异）、`03-issue-log.md`（问题全记录）、**`04-backup-restore.md`（恢复演练）**
+- 最后更新：2026-12-22
+- 当前状态：**V1 本地版已收口（未上线）**；M0–M6-1 完成，M6-2/M6-3 暂不做；真实模型已接入、认证已启用
+- 配套文档：`01-decisions.md`（30 条决策）、`02-env-notes.md`（环境差异）、`03-issue-log.md`（问题全记录）、**`04-backup-restore.md`（恢复演练）**、**`05-agent-context.md`（当前交接，优先读）**
 - 维护人：项目作者本人
 
 ---
@@ -45,7 +45,7 @@
 | 数据库 | **PostgreSQL 16-alpine**（Docker） | ✅ |
 | ORM | **SQLAlchemy 2.1（async + asyncpg）** | ✅ |
 | 迁移 | **Alembic**（`-t async` 模板） | ✅ |
-| 测试 | **pytest + pytest-asyncio + httpx** | ✅ 107 个测试 |
+| 测试 | **pytest + pytest-asyncio + httpx** | ✅ 136 个测试 |
 | Lint | **ruff**（显式规则集，见 D-013） | ✅ |
 | CI | **GitHub Actions**（Lint & Test + 镜像 smoke test + 前端 lint/build） | ✅ |
 | 容器 | Docker Compose | ✅ |
@@ -137,7 +137,7 @@ D:\personal-agent\
     │       ├── deps.py                # LLMDep + suggest_with_error_mapping
     │       └── routes\                # ask(1) / entries(7) / imports(2) / search(1) / settings(4) / suggestions(1) / sources(1)
     ├── scripts\                       # 运维脚本（drill.py：备份恢复演练）
-    └── tests\                         # 107 个测试，12 个文件
+    └── tests\                         # 136 个测试，15 个文件
         ├── conftest.py                # 测试库 + 事务回滚隔离 + dependency_overrides
         ├── test_health.py             # 2
         ├── test_entries.py            # 12
@@ -330,7 +330,7 @@ PDF 实测：4772 → 4635 字符，每页精确删 2 行（页眉 + 页码）�
 
 新增迁移 `0de511119ced`（`pg_trgm` 扩展 + 两个 GIN 索引）；新增 9 个检索测试 + 11 个问答测试（合计 96）。
 
-**测试规模**：后端 107 passed（12 个文件）；前端 lint 0 warnings、build 通过
+**测试规模**：后端 136 passed（15 个文件）；前端 lint 0 warnings、build 通过
 
 ### M5（已完成）：备份恢复与部署
 
@@ -499,7 +499,8 @@ docker compose ps                          # db 应 healthy（api 可停）
 docker compose exec -T db psql -U knowledge -d knowledge -c "select 1;"
 
 cd backend
-uv run python -m pytest -q                 # 期望 107 passed
+$env:REQUIRE_AUTH = "false"               # 本机 .env 启用认证时必须
+uv run python -m pytest -q                 # 期望 136 passed
 uv run ruff check .                        # 期望 All checks passed
 uv run alembic current                     # 期望 0de511119ced (head)
 uv run python -c "from app.main import app; p=app.openapi()['paths']; print(len(p), '条路径 /', sum(len(v) for v in p.values()), '个操作')"   # 期望 13 条路径 / 18 个操作
@@ -559,8 +560,8 @@ $runs.workflow_runs[0] | Select-Object name, head_sha, status, conclusion
 > 我使用 Windows + PowerShell 5.1，编码和引号问题较多，涉及中文时请提示规避方式。
 > 网络需要代理（`127.0.0.1:7890`），`curl.exe` 对部分站点 TLS 会失败（换 Node/Python）。
 >
-> **当前进度**：M0–M4 功能完成；M5 全部完成（备份演练、运行时配置、同源部署、
-> 生产计划任务）——后端 107 个测试，CI 全绿。
+> **当前进度**：M0–M6-1 完成（真实模型、单用户认证）；**V1 本地版已收口，未上线**——
+> 后端 136 个测试、CI 全绿；功能基线 `36b2208`。
 >
-> **下一步**：进入真实使用与小范围试用（M6 待规划）；异地副本暂缓（无云存储，
-> 同盘备份不防整机损坏）。
+> **范围**：M6-2 线上部署、M6-3 演示数据暂不做；异地副本暂缓（无云存储，
+> 同盘备份不防整机损坏）。当前状态以 `05-agent-context.md` 为准。
