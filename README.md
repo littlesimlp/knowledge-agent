@@ -10,10 +10,9 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.146-009688)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
 
-**当前状态：M0–M5 全部完成——导入、AI 建议、确认式写入、来源追溯、删除、检索、
-引用问答、密钥设置、备份恢复演练、同源部署、生产备份计划任务均已实现。
-下一步：真实使用与小范围试用（M6 待规划）。**
-进度、已知的坑与决策详见 [`docs/handoff/00-project-state.md`](docs/handoff/00-project-state.md)。
+**当前状态：V1 本地单用户版已阶段性归档（2026-12-24）；未上公网，M6-2 线上部署与
+M6-3 演示数据暂缓。** 当前可用范围、部署缺口、运行方式和未决运维问题，以
+[`docs/handoff/07-stage-archive.md`](docs/handoff/07-stage-archive.md) 为准。
 
 ---
 
@@ -491,9 +490,10 @@ chore(deps): bump fastapi to 0.147
 
 | 文档 | 内容 | 读者 |
 |---|---|---|
+| [`docs/handoff/07-stage-archive.md`](docs/handoff/07-stage-archive.md) | **V1 阶段性归档：功能现状、部署问题、运行与核心模块** | **首先阅读** |
 | [`docs/01-srs.md`](docs/01-srs.md) | 需求规格说明书 V1.0 | 所有人 |
 | [`docs/02-design.md`](docs/02-design.md) | 技术设计与实施基线 | 所有人 |
-| [`docs/handoff/00-project-state.md`](docs/handoff/00-project-state.md) | **项目当前状态、进度、已知的坑** | **新人必读** |
+| [`docs/handoff/00-project-state.md`](docs/handoff/00-project-state.md) | 归档前的详细项目状态、进度、已知的坑 | 需要查历史细节时阅读 |
 | [`docs/handoff/01-decisions.md`](docs/handoff/01-decisions.md) | 技术决策记录（为什么这样选） | 所有人 |
 | [`docs/handoff/03-issue-log.md`](docs/handoff/03-issue-log.md) | 问题全记录（现象 → 根因 → 修复） | 所有人 |
 | [`docs/handoff/04-backup-restore.md`](docs/handoff/04-backup-restore.md) | 备份与恢复演练、RPO/RTO | 部署/运维 |
